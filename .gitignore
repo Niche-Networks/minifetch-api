@@ -4,7 +4,5 @@ node_modules/
 .env-dev
 .env-prod
 .env
-test/prod.ts
-test/prod.test.ts
 test/debug.test.ts
 example-*/*-lock.yaml

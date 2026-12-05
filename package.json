@@ -85,6 +85,8 @@
     "test:file": "vitest run",
     "test:debug": "vitest run test/debug.test.ts",
     "test:coverage": "vitest run --coverage",
+    "prod:warm": "vitest run test/prod.test.ts -t \"warm prod x402\"",
+    "prod:hammer": "vitest run test/prod.test.ts -t \"hammer prod\"",
     "example:ts": "cd example-typescript && pnpm install && pnpm start",
     "example:js": "cd example-javascript && pnpm install && pnpm start",
     "prepublishOnly": "pnpm run build"

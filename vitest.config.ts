@@ -6,7 +6,6 @@ export default defineConfig({
     environment: "node",
     include: ["test/**/*.test.ts"],
     fileParallelism: false,
-    // include: ['test/**/prod.ts'],
     coverage: {
       provider: "v8",
       reporter: ["text", "json", "html"],
