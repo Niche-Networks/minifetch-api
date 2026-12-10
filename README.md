@@ -272,13 +272,16 @@ You are never charged for errors: blocked pages, failed fetches, and bad request
 try {
   const response = await client.extractUrlMetadata(url);
 } catch (err) {
-  console.log(err.message); // "Request failed: 502 Bad Gateway — upstream forbidden"
-  if (err.name === "NetworkError" && err.message.includes("upstream forbidden")) {
-    // the target URL blocked the native Minifetch proxy, try the external
-    // proxy method instead: client.proxyExtractUrlMetadata(url) ...or use
-    // client.extractUrlMetadataWithProxyFallback(url) - it will try both
-    // automatically, starting with the cheapest option (Minifetch proxy).
+  if (err.name === "RobotsBlockedError") {
+    console.log(err.message); // "robots blocked"
+    console.log(err.tip); // names the external proxy methods for this endpoint
+  } else if (err.name === "NetworkError" && err.message.includes("upstream forbidden")) {
+    console.log(err.message); // "Request failed: 502 Bad Gateway — upstream forbidden"
   }
+  // Either way the target URL blocked the native Minifetch proxy, try the
+  // external proxy method instead: client.proxyExtractUrlMetadata(url) ...or use
+  // client.extractUrlMetadataWithProxyFallback(url) - it will try both
+  // automatically, starting with the cheapest option (Minifetch proxy).
 }
 ```
 
@@ -288,7 +291,6 @@ Reasons when fetching a web page failed:
 
 | Reason in `message` | `statusCode` | What happened |
 |---|---|---|
-| `robots blocked` * | 502 | robots.txt disallows the `minifetch` user agent (`extract<X>` and `runSeoPageAudit` throw a `RobotsBlockedError` instead, see below) |
 | `upstream forbidden` * | 502 | The page returned 403 |
 | `upstream rate limited` * | 502 | The page returned 429 |
 | `upstream unavailable` * | 502 | The page returned 503 |
@@ -305,7 +307,7 @@ Reasons when fetching a web page failed:
 | `proxy provider error` | 503 | The external proxy provider failed (external proxy methods only), retry later |
 | `server error` | 500 | Unclassified failure |
 
-\* The page blocked native Minifetch. Retry with an external rotating proxy by using `proxyExtract<X>` or `proxyRenderExtract<X>`. The `extract<X>WithProxyFallback` methods do this automatically for you (tries cheaper native Minifetch first, then external proxy).
+\* The page blocked native Minifetch. (A robots.txt block is a `RobotsBlockedError`, below.) Retry with an external rotating proxy by using `proxyExtract<X>` or `proxyRenderExtract<X>`. The `extract<X>WithProxyFallback` methods do this automatically for you (tries cheaper native Minifetch first, then external proxy).
 
 Other `statusCode` values:
 - `400` - a bad option, ex: an invalid `country`, or `fields` that aren't available on the external proxy. The message says which.
