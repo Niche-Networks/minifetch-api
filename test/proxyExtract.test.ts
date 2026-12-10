@@ -270,7 +270,7 @@ describe("x402: proxy methods fail gracefully", { timeout: TIMEOUT, concurrent: 
       // npm 403s our robots.txt fetch (Cloudflare), so the preflight says "refused"
       message: expect.stringContaining("robots.txt fetch refused"),
       tip: expect.stringContaining(
-        "proxyExtractUrlMetadata or extractUrlMetadataWithProxyFallback",
+        "proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()",
       ),
     });
   });

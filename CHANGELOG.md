@@ -1,5 +1,9 @@
 # CHANGELOG
 
+1.11.0
+- `extract<X>()` methods (metadata, links, preview, content) and `runSeoPageAudit()` now throw `RobotsBlockedError` when the server finds the URL blocked by robots.txt, matching `checkAndExtract<X>()` / `checkAndRunSeoPageAudit()`. The message is the server's, `robots blocked` or `robots unreachable`; `url` is set, and on `extract<X>()` a `tip` names the external proxy methods. Previously a `NetworkError: Request failed: 502 Bad Gateway — robots blocked`
+  - behavior change: if you caught these as `NetworkError`, catch `RobotsBlockedError` instead
+
 1.10.3
 - README: add security section, bump Node.js version requirement to match package.json engines
 - bump pnpm version for package.json

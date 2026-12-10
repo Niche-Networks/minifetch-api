@@ -347,6 +347,66 @@ describe("extract*WithProxyFallback unit tests", () => {
 // Errors
 // ─────────────────────────────────────────────────────────────
 
+describe("native extract / SEO audit robots.txt block (server-side) unit tests", () => {
+  const NATIVE_METHODS: Array<[string, string, string]> = [
+    ["extractUrlMetadata", "/extract/url-metadata", "UrlMetadata"],
+    ["extractUrlLinks", "/extract/url-links", "UrlLinks"],
+    ["extractUrlPreview", "/extract/url-preview", "UrlPreview"],
+    ["extractUrlContent", "/extract/url-content", "UrlContent"],
+  ];
+
+  it.each(NATIVE_METHODS)(
+    "%s: a 502 'robots blocked' is a RobotsBlockedError with the server's message, url + tip",
+    async (method, path, name) => {
+      stubFetch({ [path]: fetchError("robots blocked") });
+      const error = await (client() as any)[method](TARGET).catch((e: any) => e);
+
+      expect(error.name).toBe("RobotsBlockedError");
+      expect(error.message).toBe("robots blocked");
+      expect(error.url).toBe(TARGET);
+      expect(error.tip).toContain(`proxyExtract${name}() or extract${name}WithProxyFallback()`);
+    },
+  );
+
+  it("a 502 'robots unreachable' is a RobotsBlockedError too", async () => {
+    stubFetch({ "/extract/url-links": fetchError("robots unreachable") });
+    await expect(client().extractUrlLinks(TARGET)).rejects.toMatchObject({
+      name: "RobotsBlockedError",
+      message: "robots unreachable",
+      url: TARGET,
+      tip: expect.stringContaining("proxyExtractUrlLinks"),
+    });
+  });
+
+  it("other blocked reasons (upstream forbidden) stay a NetworkError", async () => {
+    stubFetch({ "/extract/url-metadata": fetchError("upstream forbidden", 403) });
+    await expect(client().extractUrlMetadata(TARGET)).rejects.toMatchObject({
+      name: "NetworkError",
+      statusCode: 502,
+    });
+  });
+
+  it("runSeoPageAudit: a 502 'robots blocked' is a RobotsBlockedError, no tip (no proxy version)", async () => {
+    stubFetch({ "/run/seo-page-audit": fetchError("robots blocked") });
+    const error = await client()
+      .runSeoPageAudit(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("RobotsBlockedError");
+    expect(error.message).toBe("robots blocked");
+    expect(error.url).toBe(TARGET);
+    expect("tip" in error).toBe(false);
+  });
+
+  it("proxy tiers don't check robots.txt: a 'robots blocked' there stays a NetworkError", async () => {
+    stubFetch({ "/proxy/extract/url-links": fetchError("robots blocked") });
+    await expect(client().proxyExtractUrlLinks(TARGET)).rejects.toMatchObject({
+      name: "NetworkError",
+      statusCode: 502,
+    });
+  });
+});
+
 describe("NetworkError details from server error response unit tests", () => {
   it("carries statusCode; the message ends with the server's exact error message", async () => {
     stubFetch({ "/extract/url-metadata": fetchError("upstream forbidden", 403) });
@@ -444,7 +504,7 @@ describe("checkAnd* preflight errors unit tests", () => {
 
       expect(error.name).toBe("RobotsBlockedError");
       expect(error.message).toBe("URL is blocked by robots.txt");
-      expect(error.tip).toContain(`proxyExtract${name} or extract${name}WithProxyFallback`);
+      expect(error.tip).toContain(`proxyExtract${name}() or extract${name}WithProxyFallback()`);
       expect(paths(calls)).toEqual([PREFLIGHT]);
     },
   );

@@ -51,13 +51,22 @@ const TIER_PREFIX: Record<FetchTier, string> = {
 };
 
 /**
+ * Server error messages on a native extract / SEO audit meaning robots.txt
+ * refused the fetch (the caller skipped the preflight, or a redirect led to a
+ * blocked page). Surfaced as a RobotsBlockedError carrying the server's message.
+ */
+const ROBOTS_SERVER_MESSAGES: ReadonlySet<string> = new Set([
+  "robots blocked",
+  "robots unreachable", // robots.txt 5xx / network from our IP: treated as disallow (RFC 9309)
+]);
+
+/**
  * Server error messages meaning the target blocked the native Minifetch proxy,
  * so the external proxy may get through. The server sends its "retry via
  * external proxy" tip in exactly these cases.
  */
 const BLOCKED_SERVER_MESSAGES: ReadonlySet<string> = new Set([
-  "robots blocked",
-  "robots unreachable", // robots.txt 5xx / network from our IP: treated as disallow (RFC 9309)
+  ...ROBOTS_SERVER_MESSAGES,
   "upstream forbidden",
   "upstream rate limited",
   "upstream unavailable",
@@ -86,7 +95,7 @@ function proxyTipFor(slug: string): string {
     .split("-")
     .map(part => part.charAt(0).toUpperCase() + part.slice(1))
     .join("");
-  return `To fetch it anyway, use proxyExtract${name} or extract${name}WithProxyFallback (external proxy, does not check robots.txt).`;
+  return `To fetch it anyway, use proxyExtract${name}() or extract${name}WithProxyFallback() (uses external proxy, does not check robots.txt).`;
 }
 
 /**
@@ -284,7 +293,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Metadata extraction");
+      return this._rethrowError(error, url, "Metadata extraction", { proxySlug: "url-metadata" });
     }
   }
 
@@ -314,7 +323,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Links extraction");
+      return this._rethrowError(error, url, "Links extraction", { proxySlug: "url-links" });
     }
   }
 
@@ -344,7 +353,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Preview extraction");
+      return this._rethrowError(error, url, "Preview extraction", { proxySlug: "url-preview" });
     }
   }
 
@@ -378,7 +387,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Content extraction");
+      return this._rethrowError(error, url, "Content extraction", { proxySlug: "url-content" });
     }
   }
 
@@ -408,7 +417,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Run SEO page audit");
+      return this._rethrowError(error, url, "Run SEO page audit", {});
     }
   }
 
@@ -1032,7 +1041,12 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, label);
+      return this._rethrowError(
+        error,
+        url,
+        label,
+        tier === "native" ? { proxySlug: slug } : undefined,
+      );
     }
   }
 
@@ -1045,6 +1059,9 @@ export class MinifetchClient {
    * @param error
    */
   private _isBlockedError(error: unknown): boolean {
+    // A server-side robots.txt block on the native tier arrives here already
+    // converted by _rethrowError.
+    if (error instanceof RobotsBlockedError) return true;
     return (
       error instanceof NetworkError &&
       error.statusCode === 502 &&
@@ -1106,16 +1123,37 @@ export class MinifetchClient {
   /**
    * Re-throw known error types, wrapping unknowns in ExtractionFailedError.
    * An "ssrf blocked" NetworkError becomes an InvalidUrlError.
+   * When `robots` is given, a "robots blocked" / "robots unreachable"
+   * NetworkError becomes a RobotsBlockedError with the server's message, same
+   * as the checkAnd* methods.
    *
    * @param error
    * @param url
    * @param label
+   * @param robots - pass for routes that check robots.txt (native extract, SEO
+   *   audit). Omit for the external proxy tiers, which don't.
+   * @param robots.proxySlug - the native extract endpoint called (e.g.
+   *   "url-metadata"); sets `tip` to its proxy methods. Omit for the SEO audit,
+   *   which has no proxy version.
    */
-  private _rethrowError(error: unknown, url: string, label: string): never {
+  private _rethrowError(
+    error: unknown,
+    url: string,
+    label: string,
+    robots?: { proxySlug?: string },
+  ): never {
     // SSRF refusal (private / loopback / reserved target): the url itself is
     // unusable, same as preflightUrlCheck. payment.ts appends " — <message>".
     if (error instanceof NetworkError && error.message.endsWith(` — ${PREFLIGHT_SSRF_BLOCKED}`)) {
       throw new InvalidUrlError(url, PREFLIGHT_SSRF_BLOCKED);
+    }
+    if (robots && error instanceof NetworkError && error.statusCode === 502) {
+      for (const message of ROBOTS_SERVER_MESSAGES) {
+        if (error.message.endsWith(` — ${message}`)) {
+          const tip = robots.proxySlug ? proxyTipFor(robots.proxySlug) : undefined;
+          throw new RobotsBlockedError(url, message, tip);
+        }
+      }
     }
     if (
       error instanceof InvalidUrlError ||

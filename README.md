@@ -288,7 +288,7 @@ Reasons when fetching a web page failed:
 
 | Reason in `message` | `statusCode` | What happened |
 |---|---|---|
-| `robots blocked` * | 502 | robots.txt disallows the `minifetch` user agent |
+| `robots blocked` * | 502 | robots.txt disallows the `minifetch` user agent (`extract<X>` and `runSeoPageAudit` throw a `RobotsBlockedError` instead, see below) |
 | `upstream forbidden` * | 502 | The page returned 403 |
 | `upstream rate limited` * | 502 | The page returned 429 |
 | `upstream unavailable` * | 502 | The page returned 503 |
@@ -313,9 +313,11 @@ Other `statusCode` values:
 - `402` - out of credits (API key) or out of USDC (x402). Top up and retry.
 - `429` - too many requests. Back off and retry, max 5-10 requests per second.
 
-**RobotsBlockedError** — thrown by the `checkAndExtract<X>` and `checkAndRunSeoPageAudit` methods when the free preflight check finds the URL blocked to Minifetch native proxy by robots.txt. Nothing was fetched or charged. On `checkAndExtract<X>`, `err.tip` names the external proxy methods that can fetch that page instead. If this is your site, read [How To Unblock Minifetch](https://minifetch.com/tutorials/unblock-minifetch).
+**RobotsBlockedError** — robots.txt blocks the URL to the Minifetch native proxy. Nothing was charged. `err.message` is the reason, passed through from the server. Thrown by:
+- `checkAndExtract<X>` and `checkAndRunSeoPageAudit`, when the free preflight check finds the URL blocked. Nothing was fetched.
+- `extract<X>` and `runSeoPageAudit` (no preflight), when the server finds the URL blocked, including after a redirect from a URL the preflight allowed. `err.message` is `robots blocked` or `robots unreachable`.
 
-The preflight only checks the URL you pass in, not where it redirects. If a redirect leads to a blocked page, or you call `extract<X>` / `runSeoPageAudit` (no preflight), the server blocks it instead and you get a `NetworkError` whose message ends in `robots blocked`. Handle both.
+`err.url` is the URL you passed. On the extract methods, `err.tip` names the external proxy methods that can fetch that page instead; the SEO audit has no proxy version, so no `tip`. If this is your site, read [How To Unblock Minifetch](https://minifetch.com/tutorials/unblock-minifetch).
 
 **ExtractionFailedError** / **SearchFailedError** — an unexpected failure, ex: a response that isn't valid JSON. The message includes the cause.
 
