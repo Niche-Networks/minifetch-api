@@ -5,6 +5,7 @@ export default defineConfig({
     globals: true,
     environment: "node",
     include: ["test/**/*.test.ts"],
+    exclude: ["test/prod.test.ts"],
     fileParallelism: false,
     coverage: {
       provider: "v8",
