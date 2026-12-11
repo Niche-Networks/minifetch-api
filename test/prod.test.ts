@@ -27,6 +27,8 @@ describe("prod e2e", { concurrent: false }, () => {
     const INTL_URL = "nike.com";
 
     const METHODS: Array<[string, string]> = [
+      ["_exercisePaidUrlCheck", TEST_URL],
+
       ["searchByKeyword", "green tea"],
       ["runSeoPageAudit", TEST_URL],
 
