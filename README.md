@@ -103,6 +103,7 @@ const options = { fresh: true }
 
 await client.preflightUrlCheck(url, options);
 ```
+When the URL is not allowed, the response has a `tip` from the server, containing `{ message, url }`, saying what to do next.
 
 **Extract Metadata:** response headers, performance, redirects, favicons, title, description, SEO meta tags, canonical, Open Graph and Twitter Card tags, JSON-LD, image tags, headings and more. Performance and redirects not available when using the external rotating proxy.
 
@@ -276,15 +277,15 @@ try {
 } catch (err) {
   if (err.name === "RobotsBlockedError") {
     console.log(err.message); // "robots blocked"
-    console.log(err.tip); // suggests the external proxy method to use instead
+    console.log(err.tip); // { message, url } from the server: what to try next
   } else if (err.name === "NetworkError" && err.message.includes("upstream forbidden")) {
     console.log(err.message); // "Request failed: 502 Bad Gateway — upstream forbidden"
-    console.log(err.tip); // suggests the external proxy method to use instead
+    console.log(err.tip); // { message, url } from the server: what to try next
   }
 }
 ```
 
-**NetworkError** — Minifetch answered with an error, or couldn't be reached. `err.statusCode` is the HTTP status Minifetch returned, ex: `502`. When the server says why, its reason ends the message, ex: `Request failed: 502 Bad Gateway — upstream forbidden`, so match it with `err.message.includes(...)`. If Minifetch couldn't be reached at all (you're offline, DNS, timeout), there's no `statusCode` and the message starts with `Request failed: could not reach Minifetch`. On the reasons marked * below, from the `extract<X>` methods, `err.tip` suggests the external proxy methods that can fetch that page instead.
+**NetworkError** — Minifetch answered with an error, or couldn't be reached. `err.statusCode` is the HTTP status Minifetch returned (if any), ex: `502`. When the server says why, its reason ends the message, ex: `Request failed: 502 Bad Gateway — upstream forbidden`, so match it with `err.message.includes(...)`.
 
 Reasons when fetching a target URL failed:
 
@@ -306,7 +307,7 @@ Reasons when fetching a target URL failed:
 | `proxy provider error` | 503 | The external proxy provider failed (external proxy methods only), retry later |
 | `server error` | 500 | Unclassified failure |
 
-\* The page blocked native Minifetch (a robots.txt block is a `RobotsBlockedError`, below). Retry with our external rotating proxy by using `proxyExtract<X>` or `proxyRenderExtract<X>`. The `extract<X>WithProxyFallback` methods do this automatically for you (tries cheaper native Minifetch first, then external proxy).
+\* The page blocked the native Minifetch proxy (a robots.txt block is a `RobotsBlockedError`, below). Retry with our external rotating proxy by using `proxyExtract<X>` or `proxyRenderExtract<X>`. The `extract<X>WithProxyFallback` methods do this automatically for you (tries cheaper native Minifetch first, then external proxy).
 
 Other `statusCode` values:
 - `400` - a bad option, ex: an invalid `country`, or `fields` that aren't available on the external proxy. The message says which.
@@ -318,7 +319,7 @@ Other `statusCode` values:
 
 A 403 on the site's robots.txt is a `RobotsBlockedError`. A 403 on the target URL itself is a `NetworkError` ending in `upstream forbidden`.
 
-`err.url` is the URL you passed. On the extract methods, `err.tip` suggests the external proxy methods that can fetch that page instead. If this is your site, read [How To Unblock Minifetch](https://minifetch.com/tutorials/unblock-minifetch).
+`err.url` is the URL you passed. On the extract methods, `err.tip` contains `{ message, url }` with hints.
 
 **ExtractionFailedError** / **SearchFailedError** — an unexpected failure, ex: a response that isn't valid JSON. The message includes the cause.
 

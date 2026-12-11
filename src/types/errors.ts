@@ -1,3 +1,5 @@
+import type { ServerTip } from "./responses.js";
+
 /**
  * Base error class for all Minifetch errors
  */
@@ -37,17 +39,17 @@ export class InvalidUrlError extends MinifetchError {
  */
 export class RobotsBlockedError extends MinifetchError {
   public readonly url: string;
-  /** What to try next, when there is something to try. Only set when it applies. */
-  declare public readonly tip?: string;
+  /** The server's tip: what to try next. Only set when the server sent one. */
+  declare public readonly tip?: ServerTip;
 
   /**
    *
    * @param url
-   * @param message
-   * @param tip - optional pointer to another way to fetch the url
+   * @param message - the server's reason, as-is
+   * @param tip - the server's tip, when it sent one
    */
-  constructor(url: string, message?: string, tip?: string) {
-    super(message || `URL is blocked by robots.txt`);
+  constructor(url: string, message?: string, tip?: ServerTip) {
+    super(message ?? "");
     this.name = "RobotsBlockedError";
     this.url = url;
     if (tip) this.tip = tip;
@@ -123,8 +125,8 @@ export class ConfigurationError extends MinifetchError {
 export interface NetworkErrorDetails {
   /** HTTP status Minifetch returned (ex: 502) */
   statusCode?: number;
-  /** What to try next, when there is something to try */
-  tip?: string;
+  /** The server's tip, when it sent one */
+  tip?: ServerTip;
 }
 
 /**
@@ -136,8 +138,8 @@ export class NetworkError extends MinifetchError {
   // so an error without one looks exactly as it did before it was added.
   /** HTTP status Minifetch returned (ex: 502) */
   declare public readonly statusCode?: number;
-  /** What to try next, when there is something to try. Only set when it applies. */
-  declare public readonly tip?: string;
+  /** The server's tip: what to try next. Only set when the server sent one. */
+  declare public readonly tip?: ServerTip;
 
   /**
    *

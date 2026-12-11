@@ -93,7 +93,12 @@ describe(
       await expect(client.extractUrlMetadata(blockedUrl)).rejects.toMatchObject({
         name: "RobotsBlockedError",
         url: blockedUrl,
-        tip: expect.stringContaining("proxyExtractUrlMetadata"),
+        tip: {
+          message: expect.stringContaining(
+            "proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()",
+          ),
+          url: "https://minifetch.com/tutorials/unblock-minifetch",
+        },
       });
     });
 

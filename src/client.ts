@@ -1,11 +1,12 @@
 import { initConfig } from "./init.js";
 import { validateAndNormalizeUrl, validateAndNormalizeQuery } from "./utils/validation.js";
-import { handlePayment, handleApiKeyRequest, readServerMessage } from "./utils/payment.js";
+import { handlePayment, handleApiKeyRequest, readServerError } from "./utils/payment.js";
 import type { ClientConfig, InitializedConfig, HttpMethod } from "./types/config.js";
 import type {
   PreflightCheckResponse,
   PaidEndpointResponse,
   SearchKeywordResponse,
+  ServerTip,
 } from "./types/responses.js";
 import {
   InvalidUrlError,
@@ -61,24 +62,15 @@ const ROBOTS_SERVER_MESSAGES: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Server error messages meaning the target page itself (not robots.txt)
- * blocked the native Minifetch proxy: it returned a 403 / 429 / 503. On a
- * native extract these stay a NetworkError, with a `tip` naming the proxy methods.
- */
-const UPSTREAM_BLOCKED_SERVER_MESSAGES: ReadonlySet<string> = new Set([
-  "upstream forbidden",
-  "upstream rate limited",
-  "upstream unavailable",
-]);
-
-/**
  * Server error messages meaning the target blocked the native Minifetch proxy,
  * so the external proxy may get through. The server sends its "retry via
  * external proxy" tip in exactly these cases.
  */
 const BLOCKED_SERVER_MESSAGES: ReadonlySet<string> = new Set([
   ...ROBOTS_SERVER_MESSAGES,
-  ...UPSTREAM_BLOCKED_SERVER_MESSAGES,
+  "upstream forbidden",
+  "upstream rate limited",
+  "upstream unavailable",
 ]);
 
 /**
@@ -92,19 +84,28 @@ const PREFLIGHT_BAD_DOMAIN = "non-existent domain";
 const PREFLIGHT_SSRF_BLOCKED = "ssrf blocked";
 
 /**
- * `tip` for a RobotsBlockedError from a checkAndExtract* method: names the two
- * methods that can fetch that same endpoint through the external proxy.
+ * The server's tip as-is, except its /proxy route wording (written for raw API
+ * callers) is swapped for the client methods that call those routes. `url` and
+ * the rest of the message are unchanged; a tip with no /proxy wording comes
+ * back untouched.
  *
- * @param slug - endpoint slug, e.g. "url-metadata"
- * @returns e.g. "... use proxyExtractUrlMetadata or extractUrlMetadataWithProxyFallback ..."
+ * @param tip - the server's tip, if it sent one
+ * @param slug - the extract endpoint called, e.g. "url-metadata"
  */
-function proxyTipFor(slug: string): string {
+function withProxyMethods(tip: ServerTip | undefined, slug: string): ServerTip | undefined {
+  if (!tip) return tip;
   // "url-metadata" -> "UrlMetadata"
   const name = slug
     .split("-")
     .map(part => part.charAt(0).toUpperCase() + part.slice(1))
     .join("");
-  return `To fetch it anyway, use proxyExtract${name}() or extract${name}WithProxyFallback() (uses external proxy, does not check robots.txt).`;
+  const methods = `proxyExtract${name}() or extract${name}WithProxyFallback()`;
+  const message = tip.message
+    // native extract error tip: "add /proxy before /extract in the route path"
+    .replace(/add \/proxy before \/\w+ in the route path/, `use ${methods}`)
+    // preflight tip: "use the /proxy/ routes, they use an external rotating proxy ..."
+    .replace("the /proxy/ routes", methods);
+  return { ...tip, message };
 }
 
 /**
@@ -198,7 +199,7 @@ export class MinifetchClient {
       const response = await fetch(requestUrl, init);
 
       if (!response.ok) {
-        const serverMessage = await readServerMessage(response);
+        const { message: serverMessage, tip } = await readServerError(response);
         // Private / loopback / reserved target: the url itself is unusable, not a
         // network failure (same treatment as a non-existent domain)
         if (serverMessage === PREFLIGHT_SSRF_BLOCKED) throw new InvalidUrlError(url, serverMessage);
@@ -206,7 +207,7 @@ export class MinifetchClient {
         throw new NetworkError(
           `Preflight check failed: ${response.status} ${response.statusText}${serverMessage ? ` — ${serverMessage}` : ""}`,
           undefined,
-          { statusCode: response.status },
+          { statusCode: response.status, tip },
         );
       }
 
@@ -302,7 +303,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Metadata extraction", { proxySlug: "url-metadata" });
+      return this._rethrowError(error, url, "Metadata extraction", "url-metadata");
     }
   }
 
@@ -332,7 +333,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Links extraction", { proxySlug: "url-links" });
+      return this._rethrowError(error, url, "Links extraction", "url-links");
     }
   }
 
@@ -362,7 +363,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Preview extraction", { proxySlug: "url-preview" });
+      return this._rethrowError(error, url, "Preview extraction", "url-preview");
     }
   }
 
@@ -396,7 +397,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Content extraction", { proxySlug: "url-content" });
+      return this._rethrowError(error, url, "Content extraction", "url-content");
     }
   }
 
@@ -426,7 +427,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, "Run SEO page audit", {});
+      return this._rethrowError(error, url, "Run SEO page audit");
     }
   }
 
@@ -973,20 +974,26 @@ export class MinifetchClient {
    * Preflight check helper — throws RobotsBlockedError on a robots.txt block,
    * InvalidUrlError when the domain itself is invalid or doesn't exist.
    *
+   * Message and tip come from the server as-is, except the tip's /proxy
+   * wording becomes the client methods (see withProxyMethods).
+   *
    * @param url
    * @param proxySlug - the extract endpoint being checked (e.g. "url-metadata").
-   *   When given, a robots.txt block sets `error.tip` to the proxy methods for
-   *   that endpoint. Omit for the SEO page audit, which has no proxy version.
-   *   The message itself is never changed.
+   *   When given, the server's tip goes on the RobotsBlockedError. Not given for
+   *   checkAndRunSeoPageAudit (yet).
    */
   private async _preflightOrThrow(url: string, proxySlug?: string): Promise<void> {
     const checkResponse = await this.preflightUrlCheck(url);
     const data = checkResponse.results[0]?.data;
     if (!data?.allowed) {
-      const message = data?.message || "URL is blocked by robots.txt";
+      const message = data?.message ?? "";
       // Not allowed, but not by robots.txt: the domain is invalid or doesn't exist.
       if (message.includes(PREFLIGHT_BAD_DOMAIN)) throw new InvalidUrlError(url, message);
-      throw new RobotsBlockedError(url, message, proxySlug ? proxyTipFor(proxySlug) : undefined);
+      throw new RobotsBlockedError(
+        url,
+        message,
+        proxySlug ? withProxyMethods(checkResponse.tip, proxySlug) : undefined,
+      );
     }
   }
 
@@ -1050,12 +1057,7 @@ export class MinifetchClient {
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(
-        error,
-        url,
-        label,
-        tier === "native" ? { proxySlug: slug } : undefined,
-      );
+      return this._rethrowError(error, url, label, slug);
     }
   }
 
@@ -1114,7 +1116,7 @@ export class MinifetchClient {
     const checkResponse = await this.preflightUrlCheck(url);
     const check = checkResponse.results[0]?.data;
     if (!check?.allowed) {
-      const message = check?.message || "URL is blocked by robots.txt";
+      const message = check?.message ?? "";
       // Only a robots.txt block is worth the external proxy. An invalid or
       // non-existent domain fails there too, so surface it like checkAndExtract* does.
       if (message.includes(PREFLIGHT_BAD_DOMAIN)) throw new InvalidUrlError(url, message);
@@ -1132,49 +1134,38 @@ export class MinifetchClient {
   /**
    * Re-throw known error types, wrapping unknowns in ExtractionFailedError.
    * An "ssrf blocked" NetworkError becomes an InvalidUrlError.
-   * When `nativeRoute` is given, a "robots blocked" / "robots unreachable"
-   * NetworkError becomes a RobotsBlockedError with the server's message, same
-   * as the checkAnd* methods. With `nativeRoute.proxySlug`, an "upstream forbidden" /
-   * "upstream rate limited" / "upstream unavailable" NetworkError gets a `tip`
-   * naming the proxy methods (the server sends one for these too).
+   * A "robots blocked" / "robots unreachable" NetworkError becomes a
+   * RobotsBlockedError, same as the checkAnd* methods, keeping the server's
+   * message and tip. Only native routes (extract, SEO audit) send these: the
+   * external proxy routes don't check robots.txt.
+   * On an extract endpoint, the tip's /proxy wording becomes the client methods
+   * (see withProxyMethods); otherwise the tip is passed through as-is.
    *
    * @param error
    * @param url
    * @param label
-   * @param nativeRoute - pass for native Minifetch routes, which check
-   *   robots.txt (native extract, SEO audit). Omit for the external proxy
-   *   tiers, which don't.
-   * @param nativeRoute.proxySlug - the native extract endpoint called (e.g.
-   *   "url-metadata"); sets `tip` to its proxy methods on a robots or upstream
-   *   block. Omit for the SEO audit, which has no proxy version.
+   * @param proxySlug - the extract endpoint called (e.g. "url-metadata")
    */
-  private _rethrowError(
-    error: unknown,
-    url: string,
-    label: string,
-    nativeRoute?: { proxySlug?: string },
-  ): never {
+  private _rethrowError(error: unknown, url: string, label: string, proxySlug?: string): never {
     // SSRF refusal (private / loopback / reserved target): the url itself is
     // unusable, same as preflightUrlCheck. payment.ts appends " — <message>".
     if (error instanceof NetworkError && error.message.endsWith(` — ${PREFLIGHT_SSRF_BLOCKED}`)) {
       throw new InvalidUrlError(url, PREFLIGHT_SSRF_BLOCKED);
     }
-    if (nativeRoute && error instanceof NetworkError && error.statusCode === 502) {
-      for (const message of ROBOTS_SERVER_MESSAGES) {
-        if (error.message.endsWith(` — ${message}`)) {
-          const tip = nativeRoute.proxySlug ? proxyTipFor(nativeRoute.proxySlug) : undefined;
-          throw new RobotsBlockedError(url, message, tip);
-        }
-      }
-      if (nativeRoute.proxySlug) {
-        for (const message of UPSTREAM_BLOCKED_SERVER_MESSAGES) {
+    if (error instanceof NetworkError) {
+      const tip = proxySlug ? withProxyMethods(error.tip, proxySlug) : error.tip;
+      if (error.statusCode === 502) {
+        for (const message of ROBOTS_SERVER_MESSAGES) {
           if (error.message.endsWith(` — ${message}`)) {
-            throw new NetworkError(error.message, error.originalError, {
-              statusCode: error.statusCode,
-              tip: proxyTipFor(nativeRoute.proxySlug),
-            });
+            throw new RobotsBlockedError(url, message, tip);
           }
         }
+      }
+      if (tip !== error.tip) {
+        throw new NetworkError(error.message, error.originalError, {
+          statusCode: error.statusCode,
+          tip,
+        });
       }
     }
     if (

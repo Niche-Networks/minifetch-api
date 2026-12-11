@@ -264,14 +264,17 @@ describe("x402: proxy methods fail gracefully", { timeout: TIMEOUT, concurrent: 
     });
   });
 
-  it("checkAndExtract*: robots.txt block keeps its message and names the proxy methods in tip", async () => {
+  it("checkAndExtract*: robots.txt block keeps the server's message and tip", async () => {
     await expect(baseClient().checkAndExtractUrlMetadata(BLOCKED_URL)).rejects.toMatchObject({
       name: "RobotsBlockedError",
       // npm 403s our robots.txt fetch (Cloudflare), so the preflight says "refused"
       message: expect.stringContaining("robots.txt fetch refused"),
-      tip: expect.stringContaining(
-        "proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()",
-      ),
+      tip: {
+        message: expect.stringContaining(
+          "proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()",
+        ),
+        url: "https://minifetch.com/tutorials/unblock-minifetch",
+      },
     });
   });
 });

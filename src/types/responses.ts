@@ -1,9 +1,21 @@
 /**
+ * What to try next, as the server sends it: a sentence and a link.
+ */
+export interface ServerTip {
+  /** ex: "Blocked for Minifetch. If this is not your site, use the /proxy/ routes, ..." */
+  message: string;
+  /** ex: "https://minifetch.com/tutorials/unblock-minifetch" */
+  url: string;
+}
+
+/**
  * Result from preflight URL check (free endpoint)
  * Note: This is the ONLY endpoint that doesn't require payment
  */
 export interface PreflightCheckResponse {
   success: boolean;
+  /** Present when the url is not allowed: what to do about it */
+  tip?: ServerTip;
   results: Array<{
     data: {
       url: string;
