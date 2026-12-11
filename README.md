@@ -279,11 +279,12 @@ try {
     console.log(err.tip); // suggests the external proxy method to use instead
   } else if (err.name === "NetworkError" && err.message.includes("upstream forbidden")) {
     console.log(err.message); // "Request failed: 502 Bad Gateway — upstream forbidden"
+    console.log(err.tip); // suggests the external proxy method to use instead
   }
 }
 ```
 
-**NetworkError** — Minifetch answered with an error, or couldn't be reached. `err.statusCode` is the HTTP status Minifetch returned, ex: `502`. When the server says why, its reason ends the message, ex: `Request failed: 502 Bad Gateway — upstream forbidden`, so match it with `err.message.includes(...)`. If Minifetch couldn't be reached at all (you're offline, DNS, timeout), there's no `statusCode` and the message starts with `Request failed: could not reach Minifetch`.
+**NetworkError** — Minifetch answered with an error, or couldn't be reached. `err.statusCode` is the HTTP status Minifetch returned, ex: `502`. When the server says why, its reason ends the message, ex: `Request failed: 502 Bad Gateway — upstream forbidden`, so match it with `err.message.includes(...)`. If Minifetch couldn't be reached at all (you're offline, DNS, timeout), there's no `statusCode` and the message starts with `Request failed: could not reach Minifetch`. On the reasons marked * below, from the `extract<X>` methods, `err.tip` suggests the external proxy methods that can fetch that page instead.
 
 Reasons when fetching a target URL failed:
 

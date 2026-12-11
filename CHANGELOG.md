@@ -3,6 +3,7 @@
 1.11.0
 - `extract<X>()` methods (metadata, links, preview, content) and `runSeoPageAudit()` now throw `RobotsBlockedError` when the server finds the URL blocked by robots.txt, matching `checkAndExtract<X>()` / `checkAndRunSeoPageAudit()`. The message is the server's, `robots blocked` or `robots unreachable`; `url` is set, and on `extract<X>()` a `tip` names the external proxy methods. Previously a `NetworkError: Request failed: 502 Bad Gateway — robots blocked`
   - behavior change: if you caught these as `NetworkError`, catch `RobotsBlockedError` instead
+- `NetworkError` from `extract<X>()` methods has a `tip` naming the external proxy methods when the target page blocked native Minifetch (`upstream forbidden`, `upstream rate limited`, `upstream unavailable`), same as `RobotsBlockedError`
 
 1.10.3
 - README: add security section, bump Node.js version requirement to match package.json engines

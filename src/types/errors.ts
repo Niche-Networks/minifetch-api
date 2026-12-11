@@ -123,6 +123,8 @@ export class ConfigurationError extends MinifetchError {
 export interface NetworkErrorDetails {
   /** HTTP status Minifetch returned (ex: 502) */
   statusCode?: number;
+  /** What to try next, when there is something to try */
+  tip?: string;
 }
 
 /**
@@ -134,6 +136,8 @@ export class NetworkError extends MinifetchError {
   // so an error without one looks exactly as it did before it was added.
   /** HTTP status Minifetch returned (ex: 502) */
   declare public readonly statusCode?: number;
+  /** What to try next, when there is something to try. Only set when it applies. */
+  declare public readonly tip?: string;
 
   /**
    *
@@ -146,6 +150,7 @@ export class NetworkError extends MinifetchError {
     this.name = "NetworkError";
     this.originalError = originalError;
     if (details?.statusCode !== undefined) this.statusCode = details.statusCode;
+    if (details?.tip) this.tip = details.tip;
     Object.setPrototypeOf(this, NetworkError.prototype);
   }
 }

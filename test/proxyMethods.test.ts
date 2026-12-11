@@ -378,12 +378,53 @@ describe("native extract / SEO audit robots.txt block (server-side) unit tests",
     });
   });
 
-  it("other blocked reasons (upstream forbidden) stay a NetworkError", async () => {
-    stubFetch({ "/extract/url-metadata": fetchError("upstream forbidden", 403) });
-    await expect(client().extractUrlMetadata(TARGET)).rejects.toMatchObject({
-      name: "NetworkError",
-      statusCode: 502,
-    });
+  it.each([
+    ["upstream forbidden", 403],
+    ["upstream rate limited", 429],
+    ["upstream unavailable", 503],
+  ] as Array<[string, number]>)(
+    "upstream block (%s) stays a NetworkError, with the server's message and a tip",
+    async (message, upstreamStatus) => {
+      stubFetch({ "/extract/url-content": fetchError(message, upstreamStatus) });
+      await expect(client().extractUrlContent(TARGET)).rejects.toMatchObject({
+        name: "NetworkError",
+        message: `Request failed: 502 Bad Gateway — ${message}`,
+        statusCode: 502,
+        tip: expect.stringContaining(
+          "proxyExtractUrlContent() or extractUrlContentWithProxyFallback()",
+        ),
+      });
+    },
+  );
+
+  it("a non-blocking upstream failure (upstream not found) has no tip", async () => {
+    stubFetch({ "/extract/url-metadata": fetchError("upstream not found", 404) });
+    const error = await client()
+      .extractUrlMetadata(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("NetworkError");
+    expect("tip" in error).toBe(false);
+  });
+
+  it("runSeoPageAudit: upstream forbidden has no tip (the audit has no proxy version)", async () => {
+    stubFetch({ "/run/seo-page-audit": fetchError("upstream forbidden", 403) });
+    const error = await client()
+      .runSeoPageAudit(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("NetworkError");
+    expect("tip" in error).toBe(false);
+  });
+
+  it("proxy tiers: upstream forbidden has no tip (already the external proxy)", async () => {
+    stubFetch({ "/proxy/extract/url-metadata": fetchError("upstream forbidden", 403) });
+    const error = await client()
+      .proxyExtractUrlMetadata(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("NetworkError");
+    expect("tip" in error).toBe(false);
   });
 
   it("runSeoPageAudit: a 502 'robots blocked' is a RobotsBlockedError, no tip (no proxy version)", async () => {
