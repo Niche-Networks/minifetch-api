@@ -6,6 +6,7 @@
     - behavior change: if you caught these as `NetworkError`, catch `RobotsBlockedError` instead
   - the server's `tip` (`{ message, url }`) is passed through wherever it sends one, with its `/proxy` route wording replaced by the method names on `extract<X>()` / `checkAndExtract<X>()`, ex: `proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()`: on `NetworkError` (ex: `upstream forbidden` from `extract<X>()` or `runSeoPageAudit()`, a file URL passed to `preflightUrlCheck()`), on `RobotsBlockedError`, and on the `preflightUrlCheck()` response (now typed on `PreflightCheckResponse`)
     - behavior change: `RobotsBlockedError.tip` from `checkAndExtract<X>()` was a string written by the client; it is now the server's `{ message, url }` object
+- `queryParameters`, the params the server applied (ex: `fields`, `omitEmpty`, `includeMediaUrls`, `country`), are returned & typed on `PaidEndpointResponse`
 
 1.10.3
 - README: add security section, bump Node.js version requirement to match package.json engines

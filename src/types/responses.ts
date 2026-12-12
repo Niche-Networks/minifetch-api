@@ -34,6 +34,8 @@ export interface PreflightCheckResponse {
 export interface PaidEndpointResponse {
   /** Minifetch API success (200, ok) **/
   success: boolean;
+  /** The request params the server applied, echoed back as-is. **/
+  queryParameters?: Record<string, string | boolean>;
   /** Data returned from the Minifetch.com API **/
   results: Array<{
     data: {

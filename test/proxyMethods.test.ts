@@ -698,3 +698,48 @@ describe("client cannot reach Minifetch (offline, DNS, connection refused) unit 
     });
   });
 });
+
+describe("paid responses echo back query params where needed", () => {
+  it("extractUrlMetadata: queryParameters echoes the applied params", async () => {
+    const queryParameters = { omitEmpty: true, includeResponseBody: false, fields: "title,og" };
+    stubFetch({
+      "/extract/url-metadata": () =>
+        json(200, { success: true, queryParameters, results: [{ data: { url: TARGET } }] }),
+    });
+    const response = await client().extractUrlMetadata(TARGET, {
+      fields: ["title", "og"],
+      omitEmpty: true,
+    });
+
+    expect(response.queryParameters).toEqual(queryParameters);
+    expect(response.results[0].data.url).toBe(TARGET);
+    expect("payment" in response).toBe(false); // apiKey auth: no payment field
+  });
+
+  it("proxyExtractUrlContent: queryParameters carries country", async () => {
+    const queryParameters = { includeMediaUrls: false, country: "de" };
+    stubFetch({
+      "/proxy/extract/url-content": () =>
+        json(200, { success: true, queryParameters, results: [{ data: { url: TARGET } }] }),
+    });
+    const response = await client().proxyExtractUrlContent(TARGET, { country: "de" });
+    expect(response.queryParameters).toEqual(queryParameters);
+  });
+
+  it("no queryParameters from the server: none on the response", async () => {
+    stubFetch({ "/extract/url-links": ok("minifetch") });
+    const response = await client().extractUrlLinks(TARGET);
+    expect("queryParameters" in response).toBe(false);
+  });
+
+  it("searchByKeyword: the server's response as-is", async () => {
+    const body = {
+      success: true,
+      queryParameters: { query: "green tea", limit: 10, descriptionLength: 750 },
+      results: [{ data: { title: "t", url: TARGET, description: "d" } }],
+    };
+    stubFetch({ "/search/keyword": () => json(200, body) });
+    const response = await client().searchByKeyword("green tea");
+    expect(response).toEqual(body);
+  });
+});

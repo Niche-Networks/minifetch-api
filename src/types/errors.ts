@@ -27,7 +27,7 @@ export class InvalidUrlError extends MinifetchError {
    * @param message
    */
   constructor(url: string, message?: string) {
-    super(message || `Invalid url: ${url}`);
+    super(message ?? "");
     this.name = "InvalidUrlError";
     this.url = url;
     Object.setPrototypeOf(this, InvalidUrlError.prototype);

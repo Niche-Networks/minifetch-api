@@ -252,13 +252,7 @@ export class MinifetchClient {
       const normalizedUrl = validateAndNormalizeUrl(url);
       const params: RequestParams = { url: normalizedUrl };
       if (options?.fresh) params.fresh = true;
-      return await this._makeRequest(
-        "/preflight/url-check",
-        normalizedUrl,
-        "Paid URL check",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/preflight/url-check", params, options?.method);
     } catch (error) {
       return this._rethrowError(error, url, "Paid URL check");
     }
@@ -295,13 +289,7 @@ export class MinifetchClient {
       if (options?.omitEmpty) params.omitEmpty = true;
       if (options?.includeResponseBody) params.includeResponseBody = true;
 
-      return await this._makeRequest(
-        "/extract/url-metadata",
-        normalizedUrl,
-        "Metadata extraction",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/extract/url-metadata", params, options?.method);
     } catch (error) {
       return this._rethrowError(error, url, "Metadata extraction", "url-metadata");
     }
@@ -325,13 +313,7 @@ export class MinifetchClient {
     try {
       const normalizedUrl = validateAndNormalizeUrl(url);
       const params: RequestParams = { url: normalizedUrl };
-      return await this._makeRequest(
-        "/extract/url-links",
-        normalizedUrl,
-        "Links extraction",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/extract/url-links", params, options?.method);
     } catch (error) {
       return this._rethrowError(error, url, "Links extraction", "url-links");
     }
@@ -355,13 +337,7 @@ export class MinifetchClient {
     try {
       const normalizedUrl = validateAndNormalizeUrl(url);
       const params: RequestParams = { url: normalizedUrl };
-      return await this._makeRequest(
-        "/extract/url-preview",
-        normalizedUrl,
-        "Preview extraction",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/extract/url-preview", params, options?.method);
     } catch (error) {
       return this._rethrowError(error, url, "Preview extraction", "url-preview");
     }
@@ -389,13 +365,7 @@ export class MinifetchClient {
       const params: RequestParams = { url: normalizedUrl };
       if (options?.includeMediaUrls) params.includeMediaUrls = true;
 
-      return await this._makeRequest(
-        "/extract/url-content",
-        normalizedUrl,
-        "Content extraction",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/extract/url-content", params, options?.method);
     } catch (error) {
       return this._rethrowError(error, url, "Content extraction", "url-content");
     }
@@ -419,13 +389,7 @@ export class MinifetchClient {
     try {
       const normalizedUrl = validateAndNormalizeUrl(url);
       const params: RequestParams = { url: normalizedUrl };
-      return await this._makeRequest(
-        "/run/seo-page-audit",
-        normalizedUrl,
-        "Run SEO page audit",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/run/seo-page-audit", params, options?.method);
     } catch (error) {
       return this._rethrowError(error, url, "Run SEO page audit");
     }
@@ -876,20 +840,16 @@ export class MinifetchClient {
   }
 
   /**
-   * Build the request, dispatch to the correct auth handler, then normalize the
-   * response into PaidEndpointResponse.
-   * Note: payment field is only present for x402 responses.
+   * Build the request and dispatch to the correct auth handler. Returns the
+   * server's response as-is (incl. `queryParameters`), plus `payment` for x402.
+   * A non-ok response never gets here: the handler throws a NetworkError.
    *
    * @param endpoint - endpoint path segment, e.g. "/extract/url-metadata"
-   * @param normalizedUrl
-   * @param label - used in error messages
    * @param params - request params (string or boolean values)
    * @param method - "GET" or "POST" (default POST)
    */
   private async _makeRequest(
     endpoint: string,
-    normalizedUrl: string,
-    label: string,
     params: RequestParams,
     method: HttpMethod = DEFAULT_METHOD,
   ): Promise<PaidEndpointResponse> {
@@ -897,33 +857,18 @@ export class MinifetchClient {
 
     if (this.config.authMode === "x402") {
       const { response, payment } = await handlePayment(url, this.config, init);
-      if (!response.ok) {
-        throw new ExtractionFailedError(
-          normalizedUrl,
-          `${label} failed: ${response.status} ${response.statusText}`,
-        );
-      }
       const data = (await response.json()) as PaidEndpointResponse;
-      return { success: data.success, results: data.results, payment };
-    } else {
-      const { response } = await handleApiKeyRequest(url, this.config, init);
-      if (!response.ok) {
-        throw new ExtractionFailedError(
-          normalizedUrl,
-          `${label} failed: ${response.status} ${response.statusText}`,
-        );
-      }
-      const data = (await response.json()) as PaidEndpointResponse;
-      // payment field intentionally omitted for apiKey auth — not applicable
-      return { success: data.success, results: data.results };
+      return { ...data, payment };
     }
+    const { response } = await handleApiKeyRequest(url, this.config, init);
+    // payment field intentionally omitted for apiKey auth — not applicable
+    return (await response.json()) as PaidEndpointResponse;
   }
 
   /**
    * Search-specific request path. Mirrors {@link _makeRequest} but for the
-   * keyword search endpoint: there is no URL, non-OK responses surface as
-   * SearchFailedError (carrying the query), and the server's clamped
-   * `queryParameters` echo is preserved rather than dropped.
+   * keyword search endpoint, typed as SearchKeywordResponse (the server's
+   * clamped `queryParameters` echo is always present).
    *
    * @param params - request params (query + optional limit/descriptionLength)
    * @param method - "GET" or "POST" (default POST)
@@ -932,42 +877,16 @@ export class MinifetchClient {
     params: RequestParams,
     method: HttpMethod = DEFAULT_METHOD,
   ): Promise<SearchKeywordResponse> {
-    const query = String(params.query);
     const { url, init } = this._buildRequest(this._paidPath("/search/keyword"), params, method);
 
     if (this.config.authMode === "x402") {
       const { response, payment } = await handlePayment(url, this.config, init);
-      if (!response.ok) {
-        throw new SearchFailedError(
-          query,
-          `Keyword search failed: ${response.status} ${response.statusText}`,
-          response.status,
-        );
-      }
       const data = (await response.json()) as SearchKeywordResponse;
-      return {
-        success: data.success,
-        queryParameters: data.queryParameters,
-        results: data.results,
-        payment,
-      };
-    } else {
-      const { response } = await handleApiKeyRequest(url, this.config, init);
-      if (!response.ok) {
-        throw new SearchFailedError(
-          query,
-          `Keyword search failed: ${response.status} ${response.statusText}`,
-          response.status,
-        );
-      }
-      const data = (await response.json()) as SearchKeywordResponse;
-      // payment field intentionally omitted for apiKey auth — not applicable
-      return {
-        success: data.success,
-        queryParameters: data.queryParameters,
-        results: data.results,
-      };
+      return { ...data, payment };
     }
+    const { response } = await handleApiKeyRequest(url, this.config, init);
+    // payment field intentionally omitted for apiKey auth — not applicable
+    return (await response.json()) as SearchKeywordResponse;
   }
 
   /**
@@ -1051,8 +970,6 @@ export class MinifetchClient {
 
       return await this._makeRequest(
         `${TIER_PREFIX[tier]}/extract/${slug}`,
-        normalizedUrl,
-        label,
         params,
         options?.method,
       );
