@@ -1,11 +1,12 @@
 import { initConfig } from "./init.js";
 import { validateAndNormalizeUrl, validateAndNormalizeQuery } from "./utils/validation.js";
-import { handlePayment, handleApiKeyRequest, readServerMessage } from "./utils/payment.js";
+import { handlePayment, handleApiKeyRequest, readServerError } from "./utils/payment.js";
 import type { ClientConfig, InitializedConfig, HttpMethod } from "./types/config.js";
 import type {
   PreflightCheckResponse,
   PaidEndpointResponse,
   SearchKeywordResponse,
+  ServerTip,
 } from "./types/responses.js";
 import {
   InvalidUrlError,
@@ -51,13 +52,22 @@ const TIER_PREFIX: Record<FetchTier, string> = {
 };
 
 /**
+ * Server error messages on a native extract / SEO audit meaning robots.txt
+ * refused the fetch (the caller skipped the preflight, or a redirect led to a
+ * blocked page). Surfaced as a RobotsBlockedError carrying the server's message.
+ */
+const ROBOTS_SERVER_MESSAGES: ReadonlySet<string> = new Set([
+  "robots blocked",
+  "robots unreachable", // robots.txt 5xx / network from our IP: treated as disallow (RFC 9309)
+]);
+
+/**
  * Server error messages meaning the target blocked the native Minifetch proxy,
  * so the external proxy may get through. The server sends its "retry via
  * external proxy" tip in exactly these cases.
  */
 const BLOCKED_SERVER_MESSAGES: ReadonlySet<string> = new Set([
-  "robots blocked",
-  "robots unreachable", // robots.txt 5xx / network from our IP: treated as disallow (RFC 9309)
+  ...ROBOTS_SERVER_MESSAGES,
   "upstream forbidden",
   "upstream rate limited",
   "upstream unavailable",
@@ -71,22 +81,31 @@ const BLOCKED_SERVER_MESSAGES: ReadonlySet<string> = new Set([
 const PREFLIGHT_BAD_DOMAIN = "non-existent domain";
 
 /** Server error message when the SSRF guard refuses a non-public target address (every route). */
-const PREFLIGHT_SSRF_BLOCKED = "ssrf blocked";
+const SSRF_BLOCKED_SERVER_MESSAGE = "ssrf blocked";
 
 /**
- * `tip` for a RobotsBlockedError from a checkAndExtract* method: names the two
- * methods that can fetch that same endpoint through the external proxy.
+ * The server's tip as-is, except its /proxy route wording (written for raw API
+ * callers) is swapped for the client methods that call those routes. `url` and
+ * the rest of the message are unchanged; a tip with no /proxy wording comes
+ * back untouched.
  *
- * @param slug - endpoint slug, e.g. "url-metadata"
- * @returns e.g. "... use proxyExtractUrlMetadata or extractUrlMetadataWithProxyFallback ..."
+ * @param tip - the server's tip, if it sent one
+ * @param slug - the extract endpoint called, e.g. "url-metadata"
  */
-function proxyTipFor(slug: string): string {
+function withProxyMethods(tip: ServerTip | undefined, slug: string): ServerTip | undefined {
+  if (!tip) return tip;
   // "url-metadata" -> "UrlMetadata"
   const name = slug
     .split("-")
     .map(part => part.charAt(0).toUpperCase() + part.slice(1))
     .join("");
-  return `To fetch it anyway, use proxyExtract${name} or extract${name}WithProxyFallback (external proxy, does not check robots.txt).`;
+  const methods = `proxyExtract${name}() or extract${name}WithProxyFallback()`;
+  const message = tip.message
+    // native extract error tip: "add /proxy before /extract in the route path"
+    .replace(/add \/proxy before \/\w+ in the route path/, `use ${methods}`)
+    // preflight tip: "use the /proxy/ routes, they use an external rotating proxy ..."
+    .replace("the /proxy/ routes", methods);
+  return { ...tip, message };
 }
 
 /**
@@ -180,15 +199,17 @@ export class MinifetchClient {
       const response = await fetch(requestUrl, init);
 
       if (!response.ok) {
-        const serverMessage = await readServerMessage(response);
+        const { message: serverMessage, tip, body } = await readServerError(response);
         // Private / loopback / reserved target: the url itself is unusable, not a
         // network failure (same treatment as a non-existent domain)
-        if (serverMessage === PREFLIGHT_SSRF_BLOCKED) throw new InvalidUrlError(url, serverMessage);
+        if (serverMessage === SSRF_BLOCKED_SERVER_MESSAGE) {
+          throw new InvalidUrlError(url, serverMessage, tip, body);
+        }
         // Otherwise append the server's message, same as the paid methods
         throw new NetworkError(
           `Preflight check failed: ${response.status} ${response.statusText}${serverMessage ? ` — ${serverMessage}` : ""}`,
           undefined,
-          { statusCode: response.status },
+          { statusCode: response.status, tip, response: body },
         );
       }
 
@@ -233,13 +254,7 @@ export class MinifetchClient {
       const normalizedUrl = validateAndNormalizeUrl(url);
       const params: RequestParams = { url: normalizedUrl };
       if (options?.fresh) params.fresh = true;
-      return await this._makeRequest(
-        "/preflight/url-check",
-        normalizedUrl,
-        "Paid URL check",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/preflight/url-check", params, options?.method);
     } catch (error) {
       return this._rethrowError(error, url, "Paid URL check");
     }
@@ -276,15 +291,9 @@ export class MinifetchClient {
       if (options?.omitEmpty) params.omitEmpty = true;
       if (options?.includeResponseBody) params.includeResponseBody = true;
 
-      return await this._makeRequest(
-        "/extract/url-metadata",
-        normalizedUrl,
-        "Metadata extraction",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/extract/url-metadata", params, options?.method);
     } catch (error) {
-      return this._rethrowError(error, url, "Metadata extraction");
+      return this._rethrowError(error, url, "Metadata extraction", "url-metadata");
     }
   }
 
@@ -306,15 +315,9 @@ export class MinifetchClient {
     try {
       const normalizedUrl = validateAndNormalizeUrl(url);
       const params: RequestParams = { url: normalizedUrl };
-      return await this._makeRequest(
-        "/extract/url-links",
-        normalizedUrl,
-        "Links extraction",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/extract/url-links", params, options?.method);
     } catch (error) {
-      return this._rethrowError(error, url, "Links extraction");
+      return this._rethrowError(error, url, "Links extraction", "url-links");
     }
   }
 
@@ -336,15 +339,9 @@ export class MinifetchClient {
     try {
       const normalizedUrl = validateAndNormalizeUrl(url);
       const params: RequestParams = { url: normalizedUrl };
-      return await this._makeRequest(
-        "/extract/url-preview",
-        normalizedUrl,
-        "Preview extraction",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/extract/url-preview", params, options?.method);
     } catch (error) {
-      return this._rethrowError(error, url, "Preview extraction");
+      return this._rethrowError(error, url, "Preview extraction", "url-preview");
     }
   }
 
@@ -370,15 +367,9 @@ export class MinifetchClient {
       const params: RequestParams = { url: normalizedUrl };
       if (options?.includeMediaUrls) params.includeMediaUrls = true;
 
-      return await this._makeRequest(
-        "/extract/url-content",
-        normalizedUrl,
-        "Content extraction",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/extract/url-content", params, options?.method);
     } catch (error) {
-      return this._rethrowError(error, url, "Content extraction");
+      return this._rethrowError(error, url, "Content extraction", "url-content");
     }
   }
 
@@ -400,13 +391,7 @@ export class MinifetchClient {
     try {
       const normalizedUrl = validateAndNormalizeUrl(url);
       const params: RequestParams = { url: normalizedUrl };
-      return await this._makeRequest(
-        "/run/seo-page-audit",
-        normalizedUrl,
-        "Run SEO page audit",
-        params,
-        options?.method,
-      );
+      return await this._makeRequest("/run/seo-page-audit", params, options?.method);
     } catch (error) {
       return this._rethrowError(error, url, "Run SEO page audit");
     }
@@ -857,20 +842,16 @@ export class MinifetchClient {
   }
 
   /**
-   * Build the request, dispatch to the correct auth handler, then normalize the
-   * response into PaidEndpointResponse.
-   * Note: payment field is only present for x402 responses.
+   * Build the request and dispatch to the correct auth handler. Returns the
+   * server's response as-is (incl. `queryParameters`), plus `payment` for x402.
+   * A non-ok response never gets here: the handler throws a NetworkError.
    *
    * @param endpoint - endpoint path segment, e.g. "/extract/url-metadata"
-   * @param normalizedUrl
-   * @param label - used in error messages
    * @param params - request params (string or boolean values)
    * @param method - "GET" or "POST" (default POST)
    */
   private async _makeRequest(
     endpoint: string,
-    normalizedUrl: string,
-    label: string,
     params: RequestParams,
     method: HttpMethod = DEFAULT_METHOD,
   ): Promise<PaidEndpointResponse> {
@@ -878,33 +859,18 @@ export class MinifetchClient {
 
     if (this.config.authMode === "x402") {
       const { response, payment } = await handlePayment(url, this.config, init);
-      if (!response.ok) {
-        throw new ExtractionFailedError(
-          normalizedUrl,
-          `${label} failed: ${response.status} ${response.statusText}`,
-        );
-      }
       const data = (await response.json()) as PaidEndpointResponse;
-      return { success: data.success, results: data.results, payment };
-    } else {
-      const { response } = await handleApiKeyRequest(url, this.config, init);
-      if (!response.ok) {
-        throw new ExtractionFailedError(
-          normalizedUrl,
-          `${label} failed: ${response.status} ${response.statusText}`,
-        );
-      }
-      const data = (await response.json()) as PaidEndpointResponse;
-      // payment field intentionally omitted for apiKey auth — not applicable
-      return { success: data.success, results: data.results };
+      return { ...data, payment };
     }
+    const { response } = await handleApiKeyRequest(url, this.config, init);
+    // payment field intentionally omitted for apiKey auth — not applicable
+    return (await response.json()) as PaidEndpointResponse;
   }
 
   /**
    * Search-specific request path. Mirrors {@link _makeRequest} but for the
-   * keyword search endpoint: there is no URL, non-OK responses surface as
-   * SearchFailedError (carrying the query), and the server's clamped
-   * `queryParameters` echo is preserved rather than dropped.
+   * keyword search endpoint, typed as SearchKeywordResponse (the server's
+   * clamped `queryParameters` echo is always present).
    *
    * @param params - request params (query + optional limit/descriptionLength)
    * @param method - "GET" or "POST" (default POST)
@@ -913,62 +879,45 @@ export class MinifetchClient {
     params: RequestParams,
     method: HttpMethod = DEFAULT_METHOD,
   ): Promise<SearchKeywordResponse> {
-    const query = String(params.query);
     const { url, init } = this._buildRequest(this._paidPath("/search/keyword"), params, method);
 
     if (this.config.authMode === "x402") {
       const { response, payment } = await handlePayment(url, this.config, init);
-      if (!response.ok) {
-        throw new SearchFailedError(
-          query,
-          `Keyword search failed: ${response.status} ${response.statusText}`,
-          response.status,
-        );
-      }
       const data = (await response.json()) as SearchKeywordResponse;
-      return {
-        success: data.success,
-        queryParameters: data.queryParameters,
-        results: data.results,
-        payment,
-      };
-    } else {
-      const { response } = await handleApiKeyRequest(url, this.config, init);
-      if (!response.ok) {
-        throw new SearchFailedError(
-          query,
-          `Keyword search failed: ${response.status} ${response.statusText}`,
-          response.status,
-        );
-      }
-      const data = (await response.json()) as SearchKeywordResponse;
-      // payment field intentionally omitted for apiKey auth — not applicable
-      return {
-        success: data.success,
-        queryParameters: data.queryParameters,
-        results: data.results,
-      };
+      return { ...data, payment };
     }
+    const { response } = await handleApiKeyRequest(url, this.config, init);
+    // payment field intentionally omitted for apiKey auth — not applicable
+    return (await response.json()) as SearchKeywordResponse;
   }
 
   /**
    * Preflight check helper — throws RobotsBlockedError on a robots.txt block,
    * InvalidUrlError when the domain itself is invalid or doesn't exist.
    *
+   * Message and tip come from the server as-is, except the tip's /proxy
+   * wording becomes the client methods (see withProxyMethods).
+   *
    * @param url
    * @param proxySlug - the extract endpoint being checked (e.g. "url-metadata").
-   *   When given, a robots.txt block sets `error.tip` to the proxy methods for
-   *   that endpoint. Omit for the SEO page audit, which has no proxy version.
-   *   The message itself is never changed.
+   *   When given, the server's tip goes on the RobotsBlockedError. Not given for
+   *   checkAndRunSeoPageAudit (yet).
    */
   private async _preflightOrThrow(url: string, proxySlug?: string): Promise<void> {
     const checkResponse = await this.preflightUrlCheck(url);
     const data = checkResponse.results[0]?.data;
     if (!data?.allowed) {
-      const message = data?.message || "URL is blocked by robots.txt";
+      const message = data?.message ?? "";
       // Not allowed, but not by robots.txt: the domain is invalid or doesn't exist.
-      if (message.includes(PREFLIGHT_BAD_DOMAIN)) throw new InvalidUrlError(url, message);
-      throw new RobotsBlockedError(url, message, proxySlug ? proxyTipFor(proxySlug) : undefined);
+      if (message.includes(PREFLIGHT_BAD_DOMAIN)) {
+        throw new InvalidUrlError(url, message, checkResponse.tip, checkResponse);
+      }
+      throw new RobotsBlockedError(
+        url,
+        message,
+        proxySlug ? withProxyMethods(checkResponse.tip, proxySlug) : undefined,
+        checkResponse,
+      );
     }
   }
 
@@ -1026,13 +975,11 @@ export class MinifetchClient {
 
       return await this._makeRequest(
         `${TIER_PREFIX[tier]}/extract/${slug}`,
-        normalizedUrl,
-        label,
         params,
         options?.method,
       );
     } catch (error) {
-      return this._rethrowError(error, url, label);
+      return this._rethrowError(error, url, label, slug);
     }
   }
 
@@ -1045,12 +992,13 @@ export class MinifetchClient {
    * @param error
    */
   private _isBlockedError(error: unknown): boolean {
-    return (
-      error instanceof NetworkError &&
-      error.statusCode === 502 &&
-      // payment.ts appends the server's message as " — <message>"
-      [...BLOCKED_SERVER_MESSAGES].some(message => error.message.endsWith(` — ${message}`))
-    );
+    // A server-side robots.txt block on the native tier arrives here already
+    // converted by _rethrowError.
+    if (error instanceof RobotsBlockedError) return true;
+    if (!(error instanceof NetworkError) || error.statusCode !== 502) return false;
+    // The server's reason, as it sent it
+    const reason: unknown = error.response?.results?.[0]?.error?.message;
+    return typeof reason === "string" && BLOCKED_SERVER_MESSAGES.has(reason);
   }
 
   /**
@@ -1088,10 +1036,12 @@ export class MinifetchClient {
     const checkResponse = await this.preflightUrlCheck(url);
     const check = checkResponse.results[0]?.data;
     if (!check?.allowed) {
-      const message = check?.message || "URL is blocked by robots.txt";
+      const message = check?.message ?? "";
       // Only a robots.txt block is worth the external proxy. An invalid or
       // non-existent domain fails there too, so surface it like checkAndExtract* does.
-      if (message.includes(PREFLIGHT_BAD_DOMAIN)) throw new InvalidUrlError(url, message);
+      if (message.includes(PREFLIGHT_BAD_DOMAIN)) {
+        throw new InvalidUrlError(url, message, checkResponse.tip, checkResponse);
+      }
       return this._extractVia("proxy", slug, label, url, endpointParams, options);
     }
 
@@ -1106,16 +1056,43 @@ export class MinifetchClient {
   /**
    * Re-throw known error types, wrapping unknowns in ExtractionFailedError.
    * An "ssrf blocked" NetworkError becomes an InvalidUrlError.
+   * A "robots blocked" / "robots unreachable" NetworkError becomes a
+   * RobotsBlockedError, same as the checkAnd* methods, keeping the server's
+   * message and tip. Only native routes (extract, SEO audit) send these: the
+   * external proxy routes don't check robots.txt.
+   * On an extract endpoint, the tip's /proxy wording becomes the client methods
+   * (see withProxyMethods); otherwise the tip is passed through as-is.
    *
    * @param error
    * @param url
    * @param label
+   * @param proxySlug - the extract endpoint called (e.g. "url-metadata")
    */
-  private _rethrowError(error: unknown, url: string, label: string): never {
-    // SSRF refusal (private / loopback / reserved target): the url itself is
-    // unusable, same as preflightUrlCheck. payment.ts appends " — <message>".
-    if (error instanceof NetworkError && error.message.endsWith(` — ${PREFLIGHT_SSRF_BLOCKED}`)) {
-      throw new InvalidUrlError(url, PREFLIGHT_SSRF_BLOCKED);
+  private _rethrowError(error: unknown, url: string, label: string, proxySlug?: string): never {
+    if (error instanceof NetworkError) {
+      // The server's reason, as it sent it
+      // TODO: revisit when we scale up to multiple results per request
+      const reason: unknown = error.response?.results?.[0]?.error?.message;
+      const tip = proxySlug ? withProxyMethods(error.tip, proxySlug) : error.tip;
+      // SSRF refusal (private / loopback / reserved target): the url itself is
+      // unusable, same as preflightUrlCheck.
+      if (reason === SSRF_BLOCKED_SERVER_MESSAGE) {
+        throw new InvalidUrlError(url, reason, tip, error.response);
+      }
+      if (
+        error.statusCode === 502 &&
+        typeof reason === "string" &&
+        ROBOTS_SERVER_MESSAGES.has(reason)
+      ) {
+        throw new RobotsBlockedError(url, reason, tip, error.response);
+      }
+      if (tip !== error.tip) {
+        throw new NetworkError(error.message, error.originalError, {
+          statusCode: error.statusCode,
+          tip,
+          response: error.response,
+        });
+      }
     }
     if (
       error instanceof InvalidUrlError ||

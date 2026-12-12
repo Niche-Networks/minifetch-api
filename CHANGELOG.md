@@ -1,5 +1,15 @@
 # CHANGELOG
 
+1.11.0
+- error handling tech debt
+  - `extract<X>()` methods (metadata, links, preview, content) and `runSeoPageAudit()` now throw `RobotsBlockedError` when the server finds the URL blocked by robots.txt, matching `checkAndExtract<X>()` / `checkAndRunSeoPageAudit()`. The message is the server's, `robots blocked` or `robots unreachable`; `url` is set, and `tip` is the server's. Previously a `NetworkError: Request failed: 502 Bad Gateway — robots blocked`
+    - behavior change: if you caught these as `NetworkError`, catch `RobotsBlockedError` instead
+  - the server's `tip` (`{ message, url }`) is passed through wherever it sends one, with its `/proxy` route wording replaced by the method names on `extract<X>()` / `checkAndExtract<X>()`, ex: `proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()`: on `NetworkError` (ex: `upstream forbidden` from `extract<X>()` or `runSeoPageAudit()`, a file URL passed to `preflightUrlCheck()`), on `RobotsBlockedError`, and on the `preflightUrlCheck()` response (now typed on `PreflightCheckResponse`)
+    - behavior change: `RobotsBlockedError.tip` from `checkAndExtract<X>()` was a string written by the client; it is now the server's `{ message, url }` object
+  - `NetworkError`, `RobotsBlockedError` and `InvalidUrlError` (when the server rejected the URL) have `response`: the server's JSON response body, as-is, ex: the target URL's own status, the URL after redirects, the `proxy` block, `queryParameters`
+  - API key errors (401 / 402) now end the message with the server's reason, ex: `Request failed: 402 Payment Required — No credits remaining. ...`; previously the bare status
+- `queryParameters`, the params the server applied (ex: `fields`, `omitEmpty`, `includeMediaUrls`, `country`), are returned & typed on `PaidEndpointResponse`
+
 1.10.3
 - README: add security section, bump Node.js version requirement to match package.json engines
 - bump pnpm version for package.json

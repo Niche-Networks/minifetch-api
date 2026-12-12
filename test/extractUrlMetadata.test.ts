@@ -91,8 +91,14 @@ describe(
       const blockedUrl = "https://www.npmjs.com/package/url-metadata/v/5.4.3";
 
       await expect(client.extractUrlMetadata(blockedUrl)).rejects.toMatchObject({
-        name: "NetworkError",
-        message: expect.stringContaining("Request failed: 502 Bad Gateway"),
+        name: "RobotsBlockedError",
+        url: blockedUrl,
+        tip: {
+          message: expect.stringContaining(
+            "proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()",
+          ),
+          url: "https://minifetch.com/tutorials/unblock-minifetch",
+        },
       });
     });
 
