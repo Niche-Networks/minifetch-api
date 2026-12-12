@@ -269,23 +269,22 @@ Not currently available on either proxy: authenticated or logged-in content.
 ---
 
 ## Error Types
-**You are never charged for errors:** blocked pages, failed fetches, and bad requests are all free. Every error has a `name` and a `message`. Every error extends `MinifetchError`, so `err instanceof MinifetchError` catches them all. The error classes are exported, so you can optionally check `err instanceof NetworkError` or simply check `err.name` like the example below:
+**You are never charged for errors:** blocked pages, failed fetches, and bad requests are all free. Every error has a `name` and a `message`.
 
 ```js
+import { RobotsBlockedError } from "minifetch-api";
+
 try {
   const response = await client.extractUrlMetadata(url);
 } catch (err) {
-  if (err.name === "RobotsBlockedError") {
-    console.log(err.message); // "robots blocked"
-    console.log(err.tip); // { message, url } from the server: what to try next
-  } else if (err.name === "NetworkError" && err.message.includes("upstream forbidden")) {
-    console.log(err.message); // "Request failed: 502 Bad Gateway — upstream forbidden"
-    console.log(err.tip); // { message, url } from the server: what to try next
+  if (err instanceof RobotsBlockedError) { // optional: filter on error type
+    // do something else
   }
+  console.error(err)
 }
 ```
 
-**NetworkError** — Minifetch answered with an error, or couldn't be reached. `err.statusCode` is the HTTP status Minifetch returned (if any), ex: `502`. When the server says why, its reason ends the message, ex: `Request failed: 502 Bad Gateway — upstream forbidden`, so match it with `err.message.includes(...)`.
+**NetworkError** — Minifetch answered with an error, or couldn't be reached. `err.statusCode` is the HTTP status Minifetch returned (if any), ex: `502`. When the server says why, its reason ends the message, ex: `Request failed: 502 Bad Gateway — upstream forbidden`, so match it with `err.message.includes(...)`. `err.response` is the server's JSON response body, as-is, when it sends one.
 
 Reasons when fetching a target URL failed:
 
@@ -307,7 +306,7 @@ Reasons when fetching a target URL failed:
 | `proxy provider error` | 503 | The external proxy provider failed (external proxy methods only), retry later |
 | `server error` | 500 | Unclassified failure |
 
-\* The page blocked the native Minifetch proxy (a robots.txt block is a `RobotsBlockedError`, below). Retry with our external rotating proxy by using `proxyExtract<X>` or `proxyRenderExtract<X>`. The `extract<X>WithProxyFallback` methods do this automatically for you (tries cheaper native Minifetch first, then external proxy).
+\* The page blocked the native Minifetch proxy (a robots.txt block is a `RobotsBlockedError`, below). Retry with our external rotating proxy by using `proxyExtract<X>` or `proxyRenderExtract<X>`.
 
 Other `statusCode` values:
 - `400` - a bad option, ex: an invalid `country`, or `fields` that aren't available on the external proxy. The message says which.
@@ -319,11 +318,9 @@ Other `statusCode` values:
 
 A 403 on the site's robots.txt is a `RobotsBlockedError`. A 403 on the target URL itself is a `NetworkError` ending in `upstream forbidden`.
 
-`err.url` is the URL you passed. On the extract methods, `err.tip` contains `{ message, url }` with hints.
-
 **ExtractionFailedError** / **SearchFailedError** — an unexpected failure, ex: a response that isn't valid JSON. The message includes the cause.
 
-**InvalidUrlError** — the URL is malformed, too long, or domain doesn't exist. Correct it and try again.
+**InvalidUrlError** — the URL is malformed, too long, or domain doesn't exist. Correct it and try again. When the server rejected it (ex: `Invalid or non-existent domain`, `ssrf blocked`), `err.message` is the server's reason, and `err.tip` / `err.response` carry the server's tip and JSON response body, as-is.
 
 **PaymentFailedError** — the x402 payment couldn't be made, ex: a wallet or signing problem. `err.network` says which network.
 

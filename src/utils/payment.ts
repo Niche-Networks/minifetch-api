@@ -5,7 +5,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { createKeyPairSignerFromBytes, type KeyPairSigner } from "@solana/kit";
 import bs58 from "bs58";
 import type { InitializedConfig } from "../types/config.js";
-import type { PaymentInfo, ServerTip } from "../types/responses.js";
+import type { PaymentInfo, ServerResponseBody, ServerTip } from "../types/responses.js";
 import { PaymentFailedError, NetworkError } from "../types/errors.js";
 
 /**
@@ -55,11 +55,11 @@ export async function handlePayment(
     const response = await fetchWithPayment(url, init ?? { method: "GET" });
 
     if (!response.ok) {
-      const { message: serverMessage, tip } = await readServerError(response);
+      const { message: serverMessage, tip, body } = await readServerError(response);
       throw new NetworkError(
         `Request failed: ${response.status} ${response.statusText}${serverMessage ? ` — ${serverMessage}` : ""}`,
         undefined,
-        { statusCode: response.status, tip },
+        { statusCode: response.status, tip, response: body },
       );
     }
 
@@ -115,11 +115,11 @@ export async function handleApiKeyRequest(
   });
 
   if (!response.ok) {
-    const { message: serverMessage, tip } = await readServerError(response);
+    const { message: serverMessage, tip, body } = await readServerError(response);
     throw new NetworkError(
       `Request failed: ${response.status} ${response.statusText}${serverMessage ? ` — ${serverMessage}` : ""}`,
       undefined,
-      { statusCode: response.status, tip },
+      { statusCode: response.status, tip, response: body },
     );
   }
 
@@ -144,28 +144,29 @@ function getExplorerLink(config: InitializedConfig, txHash: string): string {
 }
 
 /**
- * Best-effort read of the server's error message and tip from a non-ok
- * response, for the NetworkError. Minifetch fetch-error bodies carry the
- * message at results[0].error.message, a fixed string (ex: "upstream
- * forbidden"), and, when there is something to try next, a top-level
- * `tip: { message, url }`, passed through as-is. Other error shapes (auth,
- * credits) yield nothing here.
+ * Best-effort read of a non-ok response's JSON body, for the NetworkError:
+ *  - `message`: the server's reason. Fetch errors carry it at
+ *    results[0].error.message, a fixed string (ex: "upstream forbidden");
+ *    API-key auth / credits errors at the top level (ex: "No credits
+ *    remaining. ..."). x402 payment errors have none (only `error`).
+ *  - `tip`: the top-level `tip: { message, url }`, when there is something to
+ *    try next.
+ *  - `body`: the whole parsed body, as-is.
  *
  * @param response - non-ok Response (body is consumed)
  */
 export async function readServerError(
   response: Response,
-): Promise<{ message?: string; tip?: ServerTip }> {
+): Promise<{ message?: string; tip?: ServerTip; body?: ServerResponseBody }> {
   try {
-    const body = (await response.json()) as {
-      tip?: ServerTip;
-      results?: Array<{ error?: { message?: string } }>;
-    };
+    const body = (await response.json()) as ServerResponseBody;
+    if (!body || typeof body !== "object") return {};
     // TODO: revisit this approach when we scale up to multiple results per request
-    const message = body?.results?.[0]?.error?.message;
+    const message = body.results?.[0]?.error?.message ?? body.message;
     return {
       message: typeof message === "string" ? message : undefined,
-      tip: body?.tip ?? undefined,
+      tip: body.tip ?? undefined,
+      body,
     };
   } catch {
     return {};

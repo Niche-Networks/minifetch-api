@@ -81,7 +81,7 @@ const BLOCKED_SERVER_MESSAGES: ReadonlySet<string> = new Set([
 const PREFLIGHT_BAD_DOMAIN = "non-existent domain";
 
 /** Server error message when the SSRF guard refuses a non-public target address (every route). */
-const PREFLIGHT_SSRF_BLOCKED = "ssrf blocked";
+const SSRF_BLOCKED_SERVER_MESSAGE = "ssrf blocked";
 
 /**
  * The server's tip as-is, except its /proxy route wording (written for raw API
@@ -199,15 +199,17 @@ export class MinifetchClient {
       const response = await fetch(requestUrl, init);
 
       if (!response.ok) {
-        const { message: serverMessage, tip } = await readServerError(response);
+        const { message: serverMessage, tip, body } = await readServerError(response);
         // Private / loopback / reserved target: the url itself is unusable, not a
         // network failure (same treatment as a non-existent domain)
-        if (serverMessage === PREFLIGHT_SSRF_BLOCKED) throw new InvalidUrlError(url, serverMessage);
+        if (serverMessage === SSRF_BLOCKED_SERVER_MESSAGE) {
+          throw new InvalidUrlError(url, serverMessage, tip, body);
+        }
         // Otherwise append the server's message, same as the paid methods
         throw new NetworkError(
           `Preflight check failed: ${response.status} ${response.statusText}${serverMessage ? ` — ${serverMessage}` : ""}`,
           undefined,
-          { statusCode: response.status, tip },
+          { statusCode: response.status, tip, response: body },
         );
       }
 
@@ -907,11 +909,14 @@ export class MinifetchClient {
     if (!data?.allowed) {
       const message = data?.message ?? "";
       // Not allowed, but not by robots.txt: the domain is invalid or doesn't exist.
-      if (message.includes(PREFLIGHT_BAD_DOMAIN)) throw new InvalidUrlError(url, message);
+      if (message.includes(PREFLIGHT_BAD_DOMAIN)) {
+        throw new InvalidUrlError(url, message, checkResponse.tip, checkResponse);
+      }
       throw new RobotsBlockedError(
         url,
         message,
         proxySlug ? withProxyMethods(checkResponse.tip, proxySlug) : undefined,
+        checkResponse,
       );
     }
   }
@@ -990,12 +995,10 @@ export class MinifetchClient {
     // A server-side robots.txt block on the native tier arrives here already
     // converted by _rethrowError.
     if (error instanceof RobotsBlockedError) return true;
-    return (
-      error instanceof NetworkError &&
-      error.statusCode === 502 &&
-      // payment.ts appends the server's message as " — <message>"
-      [...BLOCKED_SERVER_MESSAGES].some(message => error.message.endsWith(` — ${message}`))
-    );
+    if (!(error instanceof NetworkError) || error.statusCode !== 502) return false;
+    // The server's reason, as it sent it
+    const reason: unknown = error.response?.results?.[0]?.error?.message;
+    return typeof reason === "string" && BLOCKED_SERVER_MESSAGES.has(reason);
   }
 
   /**
@@ -1036,7 +1039,9 @@ export class MinifetchClient {
       const message = check?.message ?? "";
       // Only a robots.txt block is worth the external proxy. An invalid or
       // non-existent domain fails there too, so surface it like checkAndExtract* does.
-      if (message.includes(PREFLIGHT_BAD_DOMAIN)) throw new InvalidUrlError(url, message);
+      if (message.includes(PREFLIGHT_BAD_DOMAIN)) {
+        throw new InvalidUrlError(url, message, checkResponse.tip, checkResponse);
+      }
       return this._extractVia("proxy", slug, label, url, endpointParams, options);
     }
 
@@ -1064,24 +1069,28 @@ export class MinifetchClient {
    * @param proxySlug - the extract endpoint called (e.g. "url-metadata")
    */
   private _rethrowError(error: unknown, url: string, label: string, proxySlug?: string): never {
-    // SSRF refusal (private / loopback / reserved target): the url itself is
-    // unusable, same as preflightUrlCheck. payment.ts appends " — <message>".
-    if (error instanceof NetworkError && error.message.endsWith(` — ${PREFLIGHT_SSRF_BLOCKED}`)) {
-      throw new InvalidUrlError(url, PREFLIGHT_SSRF_BLOCKED);
-    }
     if (error instanceof NetworkError) {
+      // The server's reason, as it sent it
+      // TODO: revisit when we scale up to multiple results per request
+      const reason: unknown = error.response?.results?.[0]?.error?.message;
       const tip = proxySlug ? withProxyMethods(error.tip, proxySlug) : error.tip;
-      if (error.statusCode === 502) {
-        for (const message of ROBOTS_SERVER_MESSAGES) {
-          if (error.message.endsWith(` — ${message}`)) {
-            throw new RobotsBlockedError(url, message, tip);
-          }
-        }
+      // SSRF refusal (private / loopback / reserved target): the url itself is
+      // unusable, same as preflightUrlCheck.
+      if (reason === SSRF_BLOCKED_SERVER_MESSAGE) {
+        throw new InvalidUrlError(url, reason, tip, error.response);
+      }
+      if (
+        error.statusCode === 502 &&
+        typeof reason === "string" &&
+        ROBOTS_SERVER_MESSAGES.has(reason)
+      ) {
+        throw new RobotsBlockedError(url, reason, tip, error.response);
       }
       if (tip !== error.tip) {
         throw new NetworkError(error.message, error.originalError, {
           statusCode: error.statusCode,
           tip,
+          response: error.response,
         });
       }
     }

@@ -1,4 +1,4 @@
-import type { ServerTip } from "./responses.js";
+import type { ServerResponseBody, ServerTip } from "./responses.js";
 
 /**
  * Base error class for all Minifetch errors
@@ -20,16 +20,24 @@ export class MinifetchError extends Error {
  */
 export class InvalidUrlError extends MinifetchError {
   public readonly url: string;
+  /** The server's tip: what to try next. Only set when the server sent one. */
+  declare public readonly tip?: ServerTip;
+  /** The server's JSON response body, as-is. Only set when the server rejected the url. */
+  declare public readonly response?: ServerResponseBody;
 
   /**
    *
    * @param url
-   * @param message
+   * @param message - the client's validation message, or the server's reason as-is
+   * @param tip - the server's tip, when it sent one
+   * @param response - the server's JSON response body, as-is
    */
-  constructor(url: string, message?: string) {
+  constructor(url: string, message?: string, tip?: ServerTip, response?: ServerResponseBody) {
     super(message ?? "");
     this.name = "InvalidUrlError";
     this.url = url;
+    if (tip) this.tip = tip;
+    if (response) this.response = response;
     Object.setPrototypeOf(this, InvalidUrlError.prototype);
   }
 }
@@ -41,18 +49,22 @@ export class RobotsBlockedError extends MinifetchError {
   public readonly url: string;
   /** The server's tip: what to try next. Only set when the server sent one. */
   declare public readonly tip?: ServerTip;
+  /** The server's JSON response body, as-is. Only set when Minifetch answered with one. */
+  declare public readonly response?: ServerResponseBody;
 
   /**
    *
    * @param url
    * @param message - the server's reason, as-is
    * @param tip - the server's tip, when it sent one
+   * @param response - the server's JSON response body, as-is
    */
-  constructor(url: string, message?: string, tip?: ServerTip) {
+  constructor(url: string, message?: string, tip?: ServerTip, response?: ServerResponseBody) {
     super(message ?? "");
     this.name = "RobotsBlockedError";
     this.url = url;
     if (tip) this.tip = tip;
+    if (response) this.response = response;
     Object.setPrototypeOf(this, RobotsBlockedError.prototype);
   }
 }
@@ -127,6 +139,8 @@ export interface NetworkErrorDetails {
   statusCode?: number;
   /** The server's tip, when it sent one */
   tip?: ServerTip;
+  /** The server's JSON response body, as-is */
+  response?: ServerResponseBody;
 }
 
 /**
@@ -140,6 +154,8 @@ export class NetworkError extends MinifetchError {
   declare public readonly statusCode?: number;
   /** The server's tip: what to try next. Only set when the server sent one. */
   declare public readonly tip?: ServerTip;
+  /** The server's JSON response body, as-is. Only set when Minifetch answered with one. */
+  declare public readonly response?: ServerResponseBody;
 
   /**
    *
@@ -153,6 +169,7 @@ export class NetworkError extends MinifetchError {
     this.originalError = originalError;
     if (details?.statusCode !== undefined) this.statusCode = details.statusCode;
     if (details?.tip) this.tip = details.tip;
+    if (details?.response) this.response = details.response;
     Object.setPrototypeOf(this, NetworkError.prototype);
   }
 }

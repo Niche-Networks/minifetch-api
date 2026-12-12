@@ -1,4 +1,9 @@
 /**
+ * A Minifetch JSON response body, exactly as the server sent it (open-ended).
+ */
+export type ServerResponseBody = Record<string, any>;
+
+/**
  * What to try next, as the server sends it: a sentence and a link.
  */
 export interface ServerTip {

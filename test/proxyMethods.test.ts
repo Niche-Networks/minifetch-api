@@ -295,10 +295,14 @@ describe("extract*WithProxyFallback unit tests", () => {
   });
 
   it("invalid or non-existent domain: InvalidUrlError, no further requests", async () => {
-    const calls = stubFetch({ [PREFLIGHT]: preflight(false, "Invalid or non-existent domain") });
+    const calls = stubFetch({
+      [PREFLIGHT]: preflight(false, "Invalid or non-existent domain", UNBLOCK_TIP),
+    });
     await expect(client().extractUrlMetadataWithProxyFallback(TARGET)).rejects.toMatchObject({
       name: "InvalidUrlError",
       message: "Invalid or non-existent domain",
+      tip: UNBLOCK_TIP,
+      response: { results: [{ data: { allowed: false } }] },
     });
     expect(paths(calls)).toEqual([PREFLIGHT]);
   });
@@ -496,12 +500,13 @@ describe("NetworkError details from server error response unit tests", () => {
     });
   });
 
-  it("preflightUrlCheck: a 502 'ssrf blocked' is an InvalidUrlError", async () => {
+  it("preflightUrlCheck: a 502 'ssrf blocked' is an InvalidUrlError, with the server's body", async () => {
     stubFetch({ [PREFLIGHT]: fetchError("ssrf blocked", 463) });
     await expect(client().preflightUrlCheck("http://0.0.0.0")).rejects.toMatchObject({
       name: "InvalidUrlError",
       message: "ssrf blocked",
       url: "http://0.0.0.0",
+      response: { success: false, results: [{ error: { message: "ssrf blocked" } }] },
     });
   });
 
@@ -521,14 +526,18 @@ describe("NetworkError details from server error response unit tests", () => {
     ["runSeoPageAudit", "/run/seo-page-audit"],
     ["proxyExtractUrlLinks", "/proxy/extract/url-links"],
     ["proxyRenderExtractUrlContent", "/proxy/render/extract/url-content"],
-  ])("%s: a 502 'ssrf blocked' is an InvalidUrlError", async (method, path) => {
-    stubFetch({ [path]: fetchError("ssrf blocked", 463) });
-    await expect((client() as any)[method]("http://0.0.0.0")).rejects.toMatchObject({
-      name: "InvalidUrlError",
-      message: "ssrf blocked",
-      url: "http://0.0.0.0",
-    });
-  });
+  ])(
+    "%s: a 502 'ssrf blocked' is an InvalidUrlError, with the server's body",
+    async (method, path) => {
+      stubFetch({ [path]: fetchError("ssrf blocked", 463) });
+      await expect((client() as any)[method]("http://0.0.0.0")).rejects.toMatchObject({
+        name: "InvalidUrlError",
+        message: "ssrf blocked",
+        url: "http://0.0.0.0",
+        response: { success: false, results: [{ error: { message: "ssrf blocked" } }] },
+      });
+    },
+  );
 
   it("fallback: native 'ssrf blocked' is an InvalidUrlError, never retried via the proxy", async () => {
     const calls = stubFetch({
@@ -577,22 +586,124 @@ describe("NetworkError details from server error response unit tests", () => {
     });
   });
 
-  it("a non-fetch-error body (credits, 402) keeps the bare message", async () => {
+  it("API key credits error (402): the server's top-level message ends the message; body as-is", async () => {
+    const body = {
+      success: false,
+      error: "insufficient_credits",
+      message:
+        "No credits remaining. Your API key is valid — top up at minifetch.com/dashboard to continue",
+      balance: "0.000000",
+      required: "0.002000",
+    };
+    stubFetch({ "/extract/url-metadata": () => json(402, body, "Payment Required") });
+    const error = await client()
+      .extractUrlMetadata(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("NetworkError");
+    expect(error.message).toBe(`Request failed: 402 Payment Required — ${body.message}`);
+    expect(error.statusCode).toBe(402);
+    expect(error.response).toEqual(body);
+  });
+
+  it("API key auth error (401): same, ex: revoked key", async () => {
+    const body = { success: false, error: "revoked_api_key", message: "API key has been revoked" };
+    stubFetch({ "/search/keyword": () => json(401, body, "Unauthorized") });
+    await expect(client().searchByKeyword("green tea")).rejects.toMatchObject({
+      name: "NetworkError",
+      message: "Request failed: 401 Unauthorized — API key has been revoked",
+      statusCode: 401,
+      response: body,
+    });
+  });
+
+  it("x402-style error body ({ error } only): bare message, body as-is", async () => {
+    stubFetch({
+      "/extract/url-links": () => json(402, { error: "settlement_failed" }, "Payment Required"),
+    });
+    await expect(client().extractUrlLinks(TARGET)).rejects.toMatchObject({
+      name: "NetworkError",
+      message: "Request failed: 402 Payment Required",
+      response: { error: "settlement_failed" },
+    });
+  });
+
+  it("fetch error: the whole body is on err.response (target status, post-redirect url, proxy block)", async () => {
+    const body = {
+      success: false,
+      queryParameters: { includeMediaUrls: false },
+      results: [
+        {
+          data: {
+            requestUrl: TARGET,
+            url: "https://example.com/moved",
+            proxy: { proxyType: "minifetch", robotsTxt: { allowed: true } },
+          },
+          error: { message: "upstream not found", statusCode: 404 },
+        },
+      ],
+    };
+    stubFetch({ "/extract/url-content": () => json(502, body, "Bad Gateway") });
+    await expect(client().extractUrlContent(TARGET)).rejects.toMatchObject({
+      name: "NetworkError",
+      message: "Request failed: 502 Bad Gateway — upstream not found",
+      statusCode: 502,
+      response: body,
+    });
+  });
+
+  it("robots block from extract: RobotsBlockedError keeps the body, server tip untouched in it", async () => {
+    const body = {
+      success: false,
+      tip: PROXY_ROUTE_TIP,
+      results: [
+        {
+          data: {
+            requestUrl: TARGET,
+            url: "https://example.com/blocked-hop",
+            proxy: { proxyType: "minifetch", robotsTxt: { allowed: false } },
+          },
+          error: { message: "robots blocked" },
+        },
+      ],
+    };
+    stubFetch({ "/extract/url-metadata": () => json(502, body, "Bad Gateway") });
+    const error = await client()
+      .extractUrlMetadata(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("RobotsBlockedError");
+    expect(error.response).toEqual(body);
+    expect(error.tip).toEqual(PROXY_METHODS_TIP("UrlMetadata")); // err.tip: /proxy wording swapped
+  });
+
+  it("robots block from checkAndExtract: RobotsBlockedError keeps the preflight body", async () => {
+    const body = {
+      success: true,
+      tip: URL_CHECK_BLOCKED_TIP,
+      results: [{ data: { url: TARGET, allowed: false, message: "URL is blocked by robots.txt" } }],
+    };
+    stubFetch({ [PREFLIGHT]: () => json(200, body) });
+    const error = await client()
+      .checkAndExtractUrlPreview(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("RobotsBlockedError");
+    expect(error.response).toEqual(body);
+  });
+
+  it("no JSON body: no err.response", async () => {
     stubFetch({
       "/extract/url-metadata": () =>
-        json(
-          402,
-          { success: false, error: "insufficient_credits", message: "No credits remaining." },
-          "Payment Required",
-        ),
+        new Response("<html>bad gateway</html>", { status: 502, statusText: "Bad Gateway" }),
     });
     const error = await client()
       .extractUrlMetadata(TARGET)
       .catch(e => e);
 
     expect(error.name).toBe("NetworkError");
-    expect(error.message).toBe("Request failed: 402 Payment Required");
-    expect(error.statusCode).toBe(402);
+    expect(error.message).toBe("Request failed: 502 Bad Gateway");
+    expect("response" in error).toBe(false);
   });
 });
 
@@ -629,11 +740,16 @@ describe("checkAnd* preflight errors unit tests", () => {
     expect("tip" in error).toBe(false);
   });
 
-  it("invalid or non-existent domain: InvalidUrlError, not RobotsBlockedError", async () => {
-    stubFetch({ [PREFLIGHT]: preflight(false, "Invalid or non-existent domain") });
+  it("invalid or non-existent domain: InvalidUrlError, not RobotsBlockedError; server tip + body as-is", async () => {
+    stubFetch({ [PREFLIGHT]: preflight(false, "Invalid or non-existent domain", UNBLOCK_TIP) });
     await expect(client().checkAndExtractUrlLinks(TARGET)).rejects.toMatchObject({
       name: "InvalidUrlError",
       message: "Invalid or non-existent domain",
+      tip: UNBLOCK_TIP,
+      response: {
+        tip: UNBLOCK_TIP,
+        results: [{ data: { allowed: false, message: "Invalid or non-existent domain" } }],
+      },
     });
   });
 
