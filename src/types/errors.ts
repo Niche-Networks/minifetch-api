@@ -118,7 +118,8 @@ export class RobotsBlockedError extends MinifetchError {
  * Thrown when payment fails
  */
 export class PaymentFailedError extends MinifetchError {
-  public readonly network?: string;
+  /** The x402 network. Only set when known. */
+  declare public readonly network?: string;
   /** The underlying error, when there is one. Only set when there is one. */
   declare public readonly originalError?: Error;
 
@@ -131,7 +132,7 @@ export class PaymentFailedError extends MinifetchError {
   constructor(message: string, network?: string, originalError?: Error) {
     super(message);
     this.name = "PaymentFailedError";
-    this.network = network;
+    if (network) this.network = network;
     if (originalError) this.originalError = originalError;
     Object.setPrototypeOf(this, PaymentFailedError.prototype);
   }
@@ -143,7 +144,8 @@ export class PaymentFailedError extends MinifetchError {
 export class ExtractionFailedError extends MinifetchError {
   /** The url the client sent (the server's answer couldn't be read, so no `url`). */
   public readonly requestUrl: string;
-  public readonly statusCode?: number;
+  /** HTTP status, when there is one. Only set when there is one. */
+  declare public readonly statusCode?: number;
   /** The underlying error, when there is one. Only set when there is one. */
   declare public readonly originalError?: Error;
 
@@ -158,7 +160,7 @@ export class ExtractionFailedError extends MinifetchError {
     super(message);
     this.name = "ExtractionFailedError";
     this.requestUrl = requestUrl;
-    this.statusCode = statusCode;
+    if (statusCode !== undefined) this.statusCode = statusCode;
     if (originalError) this.originalError = originalError;
     Object.setPrototypeOf(this, ExtractionFailedError.prototype);
   }
@@ -264,7 +266,8 @@ export class InvalidQueryError extends MinifetchError {
  */
 export class SearchFailedError extends MinifetchError {
   public readonly query: string;
-  public readonly statusCode?: number;
+  /** HTTP status, when there is one. Only set when there is one. */
+  declare public readonly statusCode?: number;
   /** The underlying error, when there is one. Only set when there is one. */
   declare public readonly originalError?: Error;
 
@@ -279,7 +282,7 @@ export class SearchFailedError extends MinifetchError {
     super(message);
     this.name = "SearchFailedError";
     this.query = query;
-    this.statusCode = statusCode;
+    if (statusCode !== undefined) this.statusCode = statusCode;
     if (originalError) this.originalError = originalError;
     Object.setPrototypeOf(this, SearchFailedError.prototype);
   }

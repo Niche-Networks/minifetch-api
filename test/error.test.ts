@@ -110,3 +110,32 @@ describe("originalError: present only when there is one", () => {
     expect((withCause() as { originalError?: Error }).originalError).toBe(cause);
   });
 });
+
+describe("optional fields: present only when given", () => {
+  it.each([
+    [
+      "ExtractionFailedError",
+      "statusCode",
+      () => new errors.ExtractionFailedError("https://a.com", "m"),
+      () => new errors.ExtractionFailedError("https://a.com", "m", 502),
+    ],
+    [
+      "SearchFailedError",
+      "statusCode",
+      () => new errors.SearchFailedError("q", "m"),
+      () => new errors.SearchFailedError("q", "m", 502),
+    ],
+    [
+      "PaymentFailedError",
+      "network",
+      () => new errors.PaymentFailedError("m"),
+      () => new errors.PaymentFailedError("m", "base"),
+    ],
+  ] as Array<[string, string, () => Error, () => Error]>)(
+    "%s.%s",
+    (_name, field, without, withIt) => {
+      expect(field in without()).toBe(false);
+      expect(field in withIt()).toBe(true);
+    },
+  );
+});
