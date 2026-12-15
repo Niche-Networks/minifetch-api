@@ -6,10 +6,7 @@ import { MinifetchClient } from "../src/client.js";
 config({ path: ".env-prod" });
 
 describe("prod e2e", { concurrent: false }, () => {
-
-
   it("warm prod x402", async () => {
-
     const client = new MinifetchClient({
       network: "base",
       privateKey: process.env.BASE_PRIVATE_KEY as any,
@@ -64,13 +61,10 @@ describe("prod e2e", { concurrent: false }, () => {
     }
 
     expect(failed).toEqual([]);
-
   }, 300000);
 
-
   it("hammer prod", async () => {
-
-    console.time('hammering-prod');
+    console.time("hammering-prod");
 
     const client = new MinifetchClient({
       network: "base",
@@ -91,27 +85,29 @@ describe("prod e2e", { concurrent: false }, () => {
 
     // Fire N requests with Promise.all — true parallel, same tick, reproduces bug
     const urls = [
-      'https://anthropic.com',
-      'https://iana.org',
-      'https://w3.org',
-      'https://mozilla.org',
-      'https://example.com',
-      'https://archive.org',
-      'https://creativecommons.org',
-      'https://fsf.org',
-      'https://debian.org',
+      "https://anthropic.com",
+      "https://iana.org",
+      "https://w3.org",
+      "https://mozilla.org",
+      "https://example.com",
+      "https://archive.org",
+      "https://creativecommons.org",
+      "https://fsf.org",
+      "https://debian.org",
       "https://kernel.org",
     ];
 
-    const responses = await Promise.allSettled(urls.map(url => client.checkAndRunSeoPageAudit(url)));
+    const responses = await Promise.allSettled(
+      urls.map(url => client.checkAndRunSeoPageAudit(url)),
+    );
     responses.forEach((response, i) => {
-      console.log(urls[i], response.status === "fulfilled" ? response.value.success : response.reason);
+      console.log(
+        urls[i],
+        response.status === "fulfilled" ? response.value.success : response.reason,
+      );
       // console.log(response.value.results[0].data);
     });
-    console.timeEnd('hammering-prod');
+    console.timeEnd("hammering-prod");
     expect(responses.every(r => r.status === "fulfilled" && r.value.success)).toBe(true);
-
   }, 300000);
-
-
 });

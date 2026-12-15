@@ -823,9 +823,9 @@ export class MinifetchClient {
         init: {
           method: "GET",
           headers: {
-            "User-Agent": "minifetch-api (+https://www.npmjs.com/package/minifetch-api)"
-          }
-        }
+            "User-Agent": "minifetch-api (+https://www.npmjs.com/package/minifetch-api)",
+          },
+        },
       };
     }
     return {
@@ -834,7 +834,7 @@ export class MinifetchClient {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "User-Agent": "minifetch-api (+https://www.npmjs.com/package/minifetch-api)"
+          "User-Agent": "minifetch-api (+https://www.npmjs.com/package/minifetch-api)",
         },
         body: JSON.stringify(params),
       },

@@ -119,7 +119,8 @@ export class RobotsBlockedError extends MinifetchError {
  */
 export class PaymentFailedError extends MinifetchError {
   public readonly network?: string;
-  public readonly originalError?: Error;
+  /** The underlying error, when there is one. Only set when there is one. */
+  declare public readonly originalError?: Error;
 
   /**
    *
@@ -131,7 +132,7 @@ export class PaymentFailedError extends MinifetchError {
     super(message);
     this.name = "PaymentFailedError";
     this.network = network;
-    this.originalError = originalError;
+    if (originalError) this.originalError = originalError;
     Object.setPrototypeOf(this, PaymentFailedError.prototype);
   }
 }
@@ -143,7 +144,8 @@ export class ExtractionFailedError extends MinifetchError {
   /** The url the client sent (the server's answer couldn't be read, so no `url`). */
   public readonly requestUrl: string;
   public readonly statusCode?: number;
-  public readonly originalError?: Error;
+  /** The underlying error, when there is one. Only set when there is one. */
+  declare public readonly originalError?: Error;
 
   /**
    *
@@ -157,7 +159,7 @@ export class ExtractionFailedError extends MinifetchError {
     this.name = "ExtractionFailedError";
     this.requestUrl = requestUrl;
     this.statusCode = statusCode;
-    this.originalError = originalError;
+    if (originalError) this.originalError = originalError;
     Object.setPrototypeOf(this, ExtractionFailedError.prototype);
   }
 }
@@ -193,7 +195,8 @@ export interface NetworkErrorDetails {
  * Thrown when network/API communication fails
  */
 export class NetworkError extends MinifetchError {
-  public readonly originalError?: Error;
+  /** The underlying error, when there is one. Only set when there is one. */
+  declare public readonly originalError?: Error;
   // `declare`: exists on the error only when Minifetch answered with a status,
   // so an error without one looks exactly as it did before it was added.
   /** HTTP status Minifetch returned (ex: 502) */
@@ -218,7 +221,7 @@ export class NetworkError extends MinifetchError {
   constructor(message: string, originalError?: Error, details?: NetworkErrorDetails) {
     super(message);
     this.name = "NetworkError";
-    this.originalError = originalError;
+    if (originalError) this.originalError = originalError;
     if (details?.statusCode !== undefined) this.statusCode = details.statusCode;
     // Assignment order is the order the fields print in: url fields before tip and response.
     const fields = serverUrlFields(details?.response);
@@ -262,7 +265,8 @@ export class InvalidQueryError extends MinifetchError {
 export class SearchFailedError extends MinifetchError {
   public readonly query: string;
   public readonly statusCode?: number;
-  public readonly originalError?: Error;
+  /** The underlying error, when there is one. Only set when there is one. */
+  declare public readonly originalError?: Error;
 
   /**
    *
@@ -276,7 +280,7 @@ export class SearchFailedError extends MinifetchError {
     this.name = "SearchFailedError";
     this.query = query;
     this.statusCode = statusCode;
-    this.originalError = originalError;
+    if (originalError) this.originalError = originalError;
     Object.setPrototypeOf(this, SearchFailedError.prototype);
   }
 }
