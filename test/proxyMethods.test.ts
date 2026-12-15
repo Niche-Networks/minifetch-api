@@ -52,22 +52,30 @@ const ok = (proxyType: "minifetch" | "managed") => () =>
  * @param message
  * @param upstreamStatus
  * @param tip - the server's top-level tip, when it sends one
+ * @param data - results[0].data; default: nothing fetched, so `requestUrl` only
  */
-const fetchError = (message: string, upstreamStatus?: number, tip?: ServerTip) => () =>
-  json(
-    502,
-    {
-      success: false,
-      ...(tip && { tip }),
-      results: [
-        {
-          data: { requestUrl: TARGET, url: null },
-          error: { message, ...(upstreamStatus && { statusCode: upstreamStatus }) },
-        },
-      ],
-    },
-    "Bad Gateway",
-  );
+const fetchError =
+  (
+    message: string,
+    upstreamStatus?: number,
+    tip?: ServerTip,
+    data: Record<string, unknown> = { requestUrl: TARGET },
+  ) =>
+  () =>
+    json(
+      502,
+      {
+        success: false,
+        ...(tip && { tip }),
+        results: [
+          {
+            data,
+            error: { message, ...(upstreamStatus && { statusCode: upstreamStatus }) },
+          },
+        ],
+      },
+      "Bad Gateway",
+    );
 
 /**
  * Free preflight answer.
@@ -80,7 +88,7 @@ const preflight = (allowed: boolean, message?: string, tip?: ServerTip) => () =>
   json(200, {
     success: true,
     ...(tip && { tip }),
-    results: [{ data: { url: TARGET, allowed, ...(message && { message }) } }],
+    results: [{ data: { requestUrl: TARGET, url: TARGET, allowed, ...(message && { message }) } }],
   });
 
 /** What Node's fetch throws when there is no response at all. */
@@ -392,11 +400,17 @@ describe("server tip + robots.txt block (server-side) unit tests", () => {
   it.each(NATIVE_METHODS)(
     "%s: a 502 'robots blocked' is a RobotsBlockedError, server's message, tip with method names",
     async (method, path, name) => {
-      stubFetch({ [path]: fetchError("robots blocked", undefined, PROXY_ROUTE_TIP) });
+      stubFetch({
+        [path]: fetchError("robots blocked", undefined, PROXY_ROUTE_TIP, {
+          requestUrl: TARGET,
+          url: TARGET,
+        }),
+      });
       const error = await (client() as any)[method](TARGET).catch((e: any) => e);
 
       expect(error.name).toBe("RobotsBlockedError");
       expect(error.message).toBe("robots blocked");
+      expect(error.requestUrl).toBe(TARGET);
       expect(error.url).toBe(TARGET);
       expect(error.tip).toEqual(PROXY_METHODS_TIP(name));
     },
@@ -404,11 +418,15 @@ describe("server tip + robots.txt block (server-side) unit tests", () => {
 
   it("a 502 'robots unreachable' is a RobotsBlockedError too", async () => {
     stubFetch({
-      "/extract/url-links": fetchError("robots unreachable", undefined, PROXY_ROUTE_TIP),
+      "/extract/url-links": fetchError("robots unreachable", undefined, PROXY_ROUTE_TIP, {
+        requestUrl: TARGET,
+        url: TARGET,
+      }),
     });
     await expect(client().extractUrlLinks(TARGET)).rejects.toMatchObject({
       name: "RobotsBlockedError",
       message: "robots unreachable",
+      requestUrl: TARGET,
       url: TARGET,
       tip: PROXY_METHODS_TIP("UrlLinks"),
     });
@@ -442,13 +460,19 @@ describe("server tip + robots.txt block (server-side) unit tests", () => {
   });
 
   it("runSeoPageAudit: a 502 'robots blocked' is a RobotsBlockedError", async () => {
-    stubFetch({ "/run/seo-page-audit": fetchError("robots blocked") });
+    stubFetch({
+      "/run/seo-page-audit": fetchError("robots blocked", undefined, undefined, {
+        requestUrl: TARGET,
+        url: TARGET,
+      }),
+    });
     const error = await client()
       .runSeoPageAudit(TARGET)
       .catch(e => e);
 
     expect(error.name).toBe("RobotsBlockedError");
     expect(error.message).toBe("robots blocked");
+    expect(error.requestUrl).toBe(TARGET);
     expect(error.url).toBe(TARGET);
     expect("tip" in error).toBe(false);
   });
@@ -501,18 +525,27 @@ describe("NetworkError details from server error response unit tests", () => {
   });
 
   it("preflightUrlCheck: a 502 'ssrf blocked' is an InvalidUrlError, with the server's body", async () => {
-    stubFetch({ [PREFLIGHT]: fetchError("ssrf blocked", 463) });
-    await expect(client().preflightUrlCheck("http://0.0.0.0")).rejects.toMatchObject({
-      name: "InvalidUrlError",
-      message: "ssrf blocked",
-      url: "http://0.0.0.0",
-      response: { success: false, results: [{ error: { message: "ssrf blocked" } }] },
+    stubFetch({ [PREFLIGHT]: fetchError("ssrf blocked", undefined, undefined, {}) });
+    const error = await client()
+      .preflightUrlCheck("http://0.0.0.0")
+      .catch(e => e);
+
+    expect(error.name).toBe("InvalidUrlError");
+    expect(error.message).toBe("ssrf blocked");
+    expect(error.response).toMatchObject({
+      success: false,
+      results: [{ error: { message: "ssrf blocked" } }],
     });
+    // the preflight echoes nothing for ssrf, so neither field is set
+    expect("requestUrl" in error).toBe(false);
+    expect("url" in error).toBe(false);
   });
 
   it("checkAnd* / fallback: 'ssrf blocked' preflight throws InvalidUrlError, never tries native or proxy", async () => {
     for (const method of ["checkAndExtractUrlMetadata", "extractUrlMetadataWithProxyFallback"]) {
-      const calls = stubFetch({ [PREFLIGHT]: fetchError("ssrf blocked", 463) });
+      const calls = stubFetch({
+        [PREFLIGHT]: fetchError("ssrf blocked", undefined, undefined, {}),
+      });
       await expect((client() as any)[method]("http://0.0.0.0")).rejects.toMatchObject({
         name: "InvalidUrlError",
       });
@@ -529,20 +562,29 @@ describe("NetworkError details from server error response unit tests", () => {
   ])(
     "%s: a 502 'ssrf blocked' is an InvalidUrlError, with the server's body",
     async (method, path) => {
-      stubFetch({ [path]: fetchError("ssrf blocked", 463) });
-      await expect((client() as any)[method]("http://0.0.0.0")).rejects.toMatchObject({
-        name: "InvalidUrlError",
-        message: "ssrf blocked",
-        url: "http://0.0.0.0",
-        response: { success: false, results: [{ error: { message: "ssrf blocked" } }] },
+      stubFetch({
+        [path]: fetchError("ssrf blocked", undefined, undefined, { requestUrl: "http://0.0.0.0" }),
       });
+      const error = await (client() as any)[method]("http://0.0.0.0").catch((e: any) => e);
+
+      expect(error.name).toBe("InvalidUrlError");
+      expect(error.message).toBe("ssrf blocked");
+      expect(error.response).toMatchObject({
+        success: false,
+        results: [{ error: { message: "ssrf blocked" } }],
+      });
+      // extract routes echo the requested url, never a url (a blocked hop may be internal)
+      expect(error.requestUrl).toBe("http://0.0.0.0");
+      expect("url" in error).toBe(false);
     },
   );
 
   it("fallback: native 'ssrf blocked' is an InvalidUrlError, never retried via the proxy", async () => {
     const calls = stubFetch({
       [PREFLIGHT]: preflight(true),
-      "/extract/url-metadata": fetchError("ssrf blocked", 463),
+      "/extract/url-metadata": fetchError("ssrf blocked", undefined, undefined, {
+        requestUrl: "http://0.0.0.0",
+      }),
     });
     await expect(client().extractUrlMetadataWithProxyFallback(TARGET)).rejects.toMatchObject({
       name: "InvalidUrlError",
@@ -649,6 +691,10 @@ describe("NetworkError details from server error response unit tests", () => {
       message: "Request failed: 502 Bad Gateway — upstream not found",
       statusCode: 502,
       response: body,
+      // lifted from results[0], as-is
+      requestUrl: TARGET,
+      url: "https://example.com/moved",
+      upstreamStatusCode: 404,
     });
   });
 
@@ -675,13 +721,25 @@ describe("NetworkError details from server error response unit tests", () => {
     expect(error.name).toBe("RobotsBlockedError");
     expect(error.response).toEqual(body);
     expect(error.tip).toEqual(PROXY_METHODS_TIP("UrlMetadata")); // err.tip: /proxy wording swapped
+    // blocked on a redirect hop: url !== requestUrl tells where
+    expect(error.requestUrl).toBe(TARGET);
+    expect(error.url).toBe("https://example.com/blocked-hop");
   });
 
   it("robots block from checkAndExtract: RobotsBlockedError keeps the preflight body", async () => {
     const body = {
       success: true,
       tip: URL_CHECK_BLOCKED_TIP,
-      results: [{ data: { url: TARGET, allowed: false, message: "URL is blocked by robots.txt" } }],
+      results: [
+        {
+          data: {
+            requestUrl: TARGET,
+            url: TARGET,
+            allowed: false,
+            message: "URL is blocked by robots.txt",
+          },
+        },
+      ],
     };
     stubFetch({ [PREFLIGHT]: () => json(200, body) });
     const error = await client()
@@ -690,6 +748,9 @@ describe("NetworkError details from server error response unit tests", () => {
 
     expect(error.name).toBe("RobotsBlockedError");
     expect(error.response).toEqual(body);
+    // the preflight follows no redirects: both present, equal
+    expect(error.requestUrl).toBe(TARGET);
+    expect(error.url).toBe(TARGET);
   });
 
   it("no JSON body: no err.response", async () => {
@@ -857,5 +918,73 @@ describe("paid responses echo back query params where needed", () => {
     stubFetch({ "/search/keyword": () => json(200, body) });
     const response = await client().searchByKeyword("green tea");
     expect(response).toEqual(body);
+  });
+});
+
+describe("requestUrl / url / upstreamStatusCode lifted from the server unit tests", () => {
+  it("NetworkError, nothing fetched (ex: fetch error): requestUrl only, no url or upstreamStatusCode", async () => {
+    stubFetch({ "/extract/url-content": fetchError("fetch error") });
+    const error = await client()
+      .extractUrlContent(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("NetworkError");
+    expect(error.requestUrl).toBe(TARGET);
+    expect("url" in error).toBe(false);
+    expect("upstreamStatusCode" in error).toBe(false);
+  });
+
+  it("bad domain (preflight): InvalidUrlError with both, equal", async () => {
+    stubFetch({ [PREFLIGHT]: preflight(false, "Invalid or non-existent domain") });
+    const error = await client()
+      .checkAndExtractUrlLinks(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("InvalidUrlError");
+    expect(error.requestUrl).toBe(TARGET);
+    expect(error.url).toBe(TARGET);
+  });
+
+  it("auth / credits error (not about a url): none of the three", async () => {
+    stubFetch({
+      "/extract/url-metadata": () =>
+        json(
+          402,
+          { success: false, error: "insufficient_credits", message: "No credits remaining." },
+          "Payment Required",
+        ),
+    });
+    const error = await client()
+      .extractUrlMetadata(TARGET)
+      .catch(e => e);
+
+    expect(error.name).toBe("NetworkError");
+    for (const key of ["requestUrl", "url", "upstreamStatusCode"]) {
+      expect(key in error, key).toBe(false);
+    }
+  });
+
+  it("client validation (no request sent): InvalidUrlError with the url it was about to send, no url", async () => {
+    const error = await client()
+      .extractUrlLinks("localhost")
+      .catch(e => e);
+
+    expect(error.name).toBe("InvalidUrlError");
+    expect(error.requestUrl).toBe("https://localhost");
+    expect("url" in error).toBe(false);
+    expect("response" in error).toBe(false);
+  });
+
+  it("ExtractionFailedError (a 200 that isn't JSON): requestUrl normalized, no url", async () => {
+    stubFetch({
+      "/extract/url-metadata": () => new Response("<html>not json</html>", { status: 200 }),
+    });
+    const error = await client()
+      .extractUrlMetadata("example.com")
+      .catch(e => e);
+
+    expect(error.name).toBe("ExtractionFailedError");
+    expect(error.requestUrl).toBe("https://example.com");
+    expect("url" in error).toBe(false);
   });
 });

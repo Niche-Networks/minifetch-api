@@ -242,7 +242,7 @@ await client.runSeoPageAudit(url);
 ---
 
 ## How We Fetch Web Pages
-Minifetch offers two ways to fetch a page: the native Minifetch proxy or an external rotating proxy. You choose per fetch, by choosing the best method for your use-case. Built to be orchestrated by agents and humans who want the best prices and maximal control.
+Minifetch offers two ways to fetch a page: the native Minifetch proxy (cheapest) or an external rotating proxy. You choose per fetch, by choosing the best method for your use-case. Built to be orchestrated by agents and humans who want the best prices and maximal control.
 1. The **native Minifetch proxy** is identified with the `minifetch` user agent, respects robots.txt and is cheapest.
 2. The **external rotating proxy** reaches blocked pages the native one can't.
 
@@ -284,7 +284,9 @@ try {
 }
 ```
 
-**NetworkError** — Minifetch answered with an error, or couldn't be reached. `err.statusCode` is the HTTP status Minifetch returned (if any), ex: `502`. When the server says why, its reason ends the message, ex: `Request failed: 502 Bad Gateway — upstream forbidden`, so match it with `err.message.includes(...)`. `err.response` is the server's JSON response body, as-is, when it sends one.
+**URL fields** — errors about a URL carry the server's `err.requestUrl` (the URL Minifetch was asked for) and `err.url` (the last URL in the redirect chain: where it failed), when it reports them. `url !== requestUrl` means it failed on a redirect hop. To retry a block, pass `err.requestUrl` to the method `err.tip` names.
+
+**NetworkError** — Minifetch answered with an error, or couldn't be reached. `err.statusCode` is the HTTP status Minifetch returned (if any), ex: `502`. When the server says why, its reason ends the message, ex: `Request failed: 502 Bad Gateway — upstream forbidden`, so match it with `err.message.includes(...)`. `err.response` is the server's JSON response body, as-is, when it sends one. `err.upstreamStatusCode` is the target URL's own HTTP status, ex: `403`, when it answered.
 
 Reasons when fetching a target URL failed:
 
@@ -316,9 +318,10 @@ Other `statusCode` values:
 
 **RobotsBlockedError** — robots.txt blocks the URL to the Minifetch native proxy. Nothing was charged. `err.message` is the reason, passed through from the server.
 
-A 403 on the site's robots.txt is a `RobotsBlockedError`. A 403 on the target URL itself is a `NetworkError` ending in `upstream forbidden`.
+- A 403 on the site's robots.txt is also a `RobotsBlockedError`.
+- A 403 on the target URL itself is a `NetworkError` ending in `upstream forbidden`.
 
-**ExtractionFailedError** / **SearchFailedError** — an unexpected failure, ex: a response that isn't valid JSON. The message includes the cause.
+**ExtractionFailedError** / **SearchFailedError** — an unexpected failure, ex: a response that isn't valid JSON. The message includes the cause. `err.requestUrl` / `err.query` is what was sent.
 
 **InvalidUrlError** — the URL is malformed, too long, or domain doesn't exist. Correct it and try again. When the server rejected it (ex: `Invalid or non-existent domain`, `ssrf blocked`), `err.message` is the server's reason, and `err.tip` / `err.response` carry the server's tip and JSON response body, as-is.
 

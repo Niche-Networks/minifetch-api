@@ -1,6 +1,30 @@
 import type { ServerResponseBody, ServerTip } from "./responses.js";
 
 /**
+ * The url fields the server reported, lifted as-is from `response.results[0]`:
+ * only the keys it sent. `requestUrl` is the url Minifetch was asked for, `url`
+ * the last url in the redirect chain (where it failed; equal to requestUrl when
+ * no redirect was followed), `upstreamStatusCode` the target's own HTTP status.
+ *
+ * @param response - the server's JSON response body
+ */
+function serverUrlFields(response?: ServerResponseBody): {
+  requestUrl?: string;
+  url?: string;
+  upstreamStatusCode?: number;
+} {
+  // TODO: revisit when we scale up to multiple results per request
+  const result = response?.results?.[0];
+  return {
+    ...(typeof result?.data?.requestUrl === "string" && { requestUrl: result.data.requestUrl }),
+    ...(typeof result?.data?.url === "string" && { url: result.data.url }),
+    ...(typeof result?.error?.statusCode === "number" && {
+      upstreamStatusCode: result.error.statusCode,
+    }),
+  };
+}
+
+/**
  * Base error class for all Minifetch errors
  */
 export class MinifetchError extends Error {
@@ -19,7 +43,10 @@ export class MinifetchError extends Error {
  * Thrown when URL validation fails
  */
 export class InvalidUrlError extends MinifetchError {
-  public readonly url: string;
+  /** The url Minifetch was asked for: the server's, or the url the client was about to send. */
+  declare public readonly requestUrl?: string;
+  /** The last url in the redirect chain, as the server reported it. */
+  declare public readonly url?: string;
   /** The server's tip: what to try next. Only set when the server sent one. */
   declare public readonly tip?: ServerTip;
   /** The server's JSON response body, as-is. Only set when the server rejected the url. */
@@ -27,15 +54,28 @@ export class InvalidUrlError extends MinifetchError {
 
   /**
    *
-   * @param url
+   * @param requestUrl - the url the client was about to send; used only when
+   *   there is no server response (the client's own validation)
    * @param message - the client's validation message, or the server's reason as-is
    * @param tip - the server's tip, when it sent one
-   * @param response - the server's JSON response body, as-is
+   * @param response - the server's JSON response body, as-is; `requestUrl` and
+   *   `url` are then the server's, as it sent them
    */
-  constructor(url: string, message?: string, tip?: ServerTip, response?: ServerResponseBody) {
+  constructor(
+    requestUrl: string,
+    message?: string,
+    tip?: ServerTip,
+    response?: ServerResponseBody,
+  ) {
     super(message ?? "");
     this.name = "InvalidUrlError";
-    this.url = url;
+    if (response) {
+      const fields = serverUrlFields(response);
+      if (fields.requestUrl) this.requestUrl = fields.requestUrl;
+      if (fields.url) this.url = fields.url;
+    } else if (typeof requestUrl === "string" && requestUrl) {
+      this.requestUrl = requestUrl;
+    }
     if (tip) this.tip = tip;
     if (response) this.response = response;
     Object.setPrototypeOf(this, InvalidUrlError.prototype);
@@ -46,7 +86,10 @@ export class InvalidUrlError extends MinifetchError {
  * Thrown when robots.txt blocks the request
  */
 export class RobotsBlockedError extends MinifetchError {
-  public readonly url: string;
+  /** The url Minifetch was asked for, as the server reported it. Retry this one. */
+  declare public readonly requestUrl?: string;
+  /** Where robots.txt blocked it: the last url in the redirect chain. Equal to requestUrl when no redirect was followed. */
+  declare public readonly url?: string;
   /** The server's tip: what to try next. Only set when the server sent one. */
   declare public readonly tip?: ServerTip;
   /** The server's JSON response body, as-is. Only set when Minifetch answered with one. */
@@ -54,15 +97,17 @@ export class RobotsBlockedError extends MinifetchError {
 
   /**
    *
-   * @param url
    * @param message - the server's reason, as-is
    * @param tip - the server's tip, when it sent one
-   * @param response - the server's JSON response body, as-is
+   * @param response - the server's JSON response body, as-is; `requestUrl` and
+   *   `url` are the server's, as it sent them
    */
-  constructor(url: string, message?: string, tip?: ServerTip, response?: ServerResponseBody) {
+  constructor(message?: string, tip?: ServerTip, response?: ServerResponseBody) {
     super(message ?? "");
     this.name = "RobotsBlockedError";
-    this.url = url;
+    const fields = serverUrlFields(response);
+    if (fields.requestUrl) this.requestUrl = fields.requestUrl;
+    if (fields.url) this.url = fields.url;
     if (tip) this.tip = tip;
     if (response) this.response = response;
     Object.setPrototypeOf(this, RobotsBlockedError.prototype);
@@ -95,21 +140,22 @@ export class PaymentFailedError extends MinifetchError {
  * Thrown when extraction/fetch fails
  */
 export class ExtractionFailedError extends MinifetchError {
-  public readonly url: string;
+  /** The url the client sent (the server's answer couldn't be read, so no `url`). */
+  public readonly requestUrl: string;
   public readonly statusCode?: number;
   public readonly originalError?: Error;
 
   /**
    *
-   * @param url
+   * @param requestUrl - the url the client sent
    * @param message
    * @param statusCode
    * @param originalError
    */
-  constructor(url: string, message: string, statusCode?: number, originalError?: Error) {
+  constructor(requestUrl: string, message: string, statusCode?: number, originalError?: Error) {
     super(message);
     this.name = "ExtractionFailedError";
-    this.url = url;
+    this.requestUrl = requestUrl;
     this.statusCode = statusCode;
     this.originalError = originalError;
     Object.setPrototypeOf(this, ExtractionFailedError.prototype);
@@ -156,6 +202,12 @@ export class NetworkError extends MinifetchError {
   declare public readonly tip?: ServerTip;
   /** The server's JSON response body, as-is. Only set when Minifetch answered with one. */
   declare public readonly response?: ServerResponseBody;
+  /** The url Minifetch was asked for, as the server reported it. Only on url errors. */
+  declare public readonly requestUrl?: string;
+  /** The last url in the redirect chain (where it failed), as the server reported it. Only once something was fetched. */
+  declare public readonly url?: string;
+  /** The target's own HTTP status (ex: 403), as the server reported it. `statusCode` is Minifetch's. */
+  declare public readonly upstreamStatusCode?: number;
 
   /**
    *
@@ -168,6 +220,13 @@ export class NetworkError extends MinifetchError {
     this.name = "NetworkError";
     this.originalError = originalError;
     if (details?.statusCode !== undefined) this.statusCode = details.statusCode;
+    // Assignment order is the order the fields print in: url fields before tip and response.
+    const fields = serverUrlFields(details?.response);
+    if (fields.requestUrl) this.requestUrl = fields.requestUrl;
+    if (fields.url) this.url = fields.url;
+    if (fields.upstreamStatusCode !== undefined) {
+      this.upstreamStatusCode = fields.upstreamStatusCode;
+    }
     if (details?.tip) this.tip = details.tip;
     if (details?.response) this.response = details.response;
     Object.setPrototypeOf(this, NetworkError.prototype);

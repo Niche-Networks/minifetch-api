@@ -913,7 +913,6 @@ export class MinifetchClient {
         throw new InvalidUrlError(url, message, checkResponse.tip, checkResponse);
       }
       throw new RobotsBlockedError(
-        url,
         message,
         proxySlug ? withProxyMethods(checkResponse.tip, proxySlug) : undefined,
         checkResponse,
@@ -1084,7 +1083,7 @@ export class MinifetchClient {
         typeof reason === "string" &&
         ROBOTS_SERVER_MESSAGES.has(reason)
       ) {
-        throw new RobotsBlockedError(url, reason, tip, error.response);
+        throw new RobotsBlockedError(reason, tip, error.response);
       }
       if (tip !== error.tip) {
         throw new NetworkError(error.message, error.originalError, {
@@ -1103,8 +1102,15 @@ export class MinifetchClient {
     ) {
       throw error;
     }
+    // `requestUrl` is the url the client sent: normalized, as the request used it.
+    let requestUrl = url;
+    try {
+      requestUrl = validateAndNormalizeUrl(url);
+    } catch {
+      // keep the url as passed
+    }
     throw new ExtractionFailedError(
-      url,
+      requestUrl,
       `${label} failed: ${error instanceof Error ? error.message : "Unknown error"}`,
     );
   }
