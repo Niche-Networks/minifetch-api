@@ -108,6 +108,7 @@ describe(
 
       await expect(client.extractUrlPreview(blockedUrl)).rejects.toMatchObject({
         name: "RobotsBlockedError",
+        requestUrl: blockedUrl,
         url: blockedUrl,
         tip: {
           message: expect.stringContaining(
@@ -270,6 +271,7 @@ describe(
         // "robots.txt fetch refused (403)..." once the server change is deployed
         // (npm 403s our robots.txt fetch); matches the old message too until then
         message: expect.stringContaining("robots.txt"),
+        requestUrl: blockedUrl,
         url: blockedUrl,
       });
     });

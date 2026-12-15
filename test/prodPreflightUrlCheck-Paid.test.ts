@@ -20,6 +20,8 @@ describe("x402: _exercisePaidUrlCheck() e2e", { timeout: 30000, concurrent: fals
     const response = await client._exercisePaidUrlCheck("https://minifetch.com");
 
     expect(response.success).toBe(true);
+    expect(response.queryParameters).toEqual({ fresh: false });
+    expect(response.results[0].data.requestUrl).toBe("https://minifetch.com");
     expect(response.results[0].data.url).toBe("https://minifetch.com");
     expect(response.results[0].data.allowed).toBe(true);
     expect(response.payment.success).toBe(true);

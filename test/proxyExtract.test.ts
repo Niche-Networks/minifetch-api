@@ -267,6 +267,9 @@ describe("x402: proxy methods fail gracefully", { timeout: TIMEOUT, concurrent: 
   it("checkAndExtract*: robots.txt block keeps the server's message and tip", async () => {
     await expect(baseClient().checkAndExtractUrlMetadata(BLOCKED_URL)).rejects.toMatchObject({
       name: "RobotsBlockedError",
+      // the preflight follows no redirects: both present, equal
+      requestUrl: BLOCKED_URL,
+      url: BLOCKED_URL,
       // npm 403s our robots.txt fetch (Cloudflare), so the preflight says "refused"
       message: expect.stringContaining("robots.txt fetch refused"),
       tip: {

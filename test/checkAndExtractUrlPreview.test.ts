@@ -64,6 +64,7 @@ describe(
         name: "RobotsBlockedError",
         // npm 403s our robots.txt fetch (Cloudflare), so the preflight says "refused"
         message: expect.stringContaining("robots.txt fetch refused"),
+        requestUrl: blockedUrl,
         url: blockedUrl,
       });
     });
