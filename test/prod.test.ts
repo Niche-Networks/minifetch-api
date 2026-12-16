@@ -66,22 +66,22 @@ describe("prod e2e", { concurrent: false }, () => {
   it("hammer prod", async () => {
     console.time("hammering-prod");
 
-    // const client = new MinifetchClient({
-    //   network: "base",
-    //   privateKey: process.env.BASE_PRIVATE_KEY as any,
-    // });
-
     const client = new MinifetchClient({
-      apiKey: process.env.MINIFETCH_API_KEY as string,
+      network: "base",
+      privateKey: process.env.BASE_PRIVATE_KEY as any,
     });
 
+    // const client = new MinifetchClient({
+    //   apiKey: process.env.MINIFETCH_API_KEY as string,
+    // });
+
     // Fire N requests with Promise.all — true parallel, same tick, reproduces bug
-    const N = 30;
-    await Promise.all(
-      Array.from({ length: N }, () =>
-        client.extractUrlMetadata('https://example.com')
-      )
-    );
+    // const N = 30;
+    // await Promise.all(
+    //   Array.from({ length: N }, () =>
+    //     client.extractUrlMetadata('https://example.com')
+    //   )
+    // );
 
     // Fire N requests with Promise.all — true parallel, same tick, reproduces bug
     const urls = [
