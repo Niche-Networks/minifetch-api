@@ -12,3 +12,12 @@ export {
   SearchFailedError,
 } from "./types/errors.js";
 export type { NetworkErrorDetails } from "./types/errors.js";
+export type {
+  PreflightCheckResponse,
+  PaidEndpointResponse,
+  PaymentInfo,
+  SearchKeywordResponse,
+  SearchKeywordResult,
+  ServerResponseBody,
+  ServerTip,
+} from "./types/responses.js";

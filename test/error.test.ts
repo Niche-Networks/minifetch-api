@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
 import * as pkg from "../src/index.js";
 import * as errors from "../src/types/errors.js";
 
@@ -41,4 +42,100 @@ describe("error exports", () => {
     expect(err).toBeInstanceOf(ErrorClass);
     expect(err.name).toBe(name);
   });
+});
+
+/**
+ * Every response type the package exports. Types are erased at runtime (and
+ * vitest doesn't type-check), so this reads the source: removing or renaming
+ * one is a breaking change for TypeScript users, same as an error class.
+ */
+const EXPECTED_RESPONSE_TYPES = [
+  "PreflightCheckResponse",
+  "PaidEndpointResponse",
+  "PaymentInfo",
+  "SearchKeywordResponse",
+  "SearchKeywordResult",
+  "ServerResponseBody",
+  "ServerTip",
+];
+
+const source = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
+describe("response type exports", () => {
+  it("index.ts exports exactly the expected response types", () => {
+    const match = source("../src/index.ts").match(
+      /export type \{([^}]*)\} from "\.\/types\/responses\.js";/,
+    );
+    expect(
+      match,
+      'no `export type { ... } from "./types/responses.js"` in index.ts',
+    ).not.toBeNull();
+    const exported = match![1]
+      .split(",")
+      .map(name => name.trim())
+      .filter(Boolean);
+    expect(exported.sort()).toEqual([...EXPECTED_RESPONSE_TYPES].sort());
+  });
+
+  it.each(EXPECTED_RESPONSE_TYPES)("%s is declared in types/responses.ts", name => {
+    expect(source("../src/types/responses.ts")).toMatch(
+      new RegExp(`export (interface|type) ${name}\\b`),
+    );
+  });
+});
+
+describe("originalError: present only when there is one", () => {
+  const cause = new Error("cause");
+  const cases: Array<[string, () => Error, () => Error]> = [
+    ["NetworkError", () => new errors.NetworkError("m"), () => new errors.NetworkError("m", cause)],
+    [
+      "PaymentFailedError",
+      () => new errors.PaymentFailedError("m", "base"),
+      () => new errors.PaymentFailedError("m", "base", cause),
+    ],
+    [
+      "ExtractionFailedError",
+      () => new errors.ExtractionFailedError("https://a.com", "m"),
+      () => new errors.ExtractionFailedError("https://a.com", "m", undefined, cause),
+    ],
+    [
+      "SearchFailedError",
+      () => new errors.SearchFailedError("q", "m"),
+      () => new errors.SearchFailedError("q", "m", undefined, cause),
+    ],
+  ];
+
+  it.each(cases)("%s", (_name, without, withCause) => {
+    expect("originalError" in without()).toBe(false);
+    expect((withCause() as { originalError?: Error }).originalError).toBe(cause);
+  });
+});
+
+describe("optional fields: present only when given", () => {
+  it.each([
+    [
+      "ExtractionFailedError",
+      "statusCode",
+      () => new errors.ExtractionFailedError("https://a.com", "m"),
+      () => new errors.ExtractionFailedError("https://a.com", "m", 502),
+    ],
+    [
+      "SearchFailedError",
+      "statusCode",
+      () => new errors.SearchFailedError("q", "m"),
+      () => new errors.SearchFailedError("q", "m", 502),
+    ],
+    [
+      "PaymentFailedError",
+      "network",
+      () => new errors.PaymentFailedError("m"),
+      () => new errors.PaymentFailedError("m", "base"),
+    ],
+  ] as Array<[string, string, () => Error, () => Error]>)(
+    "%s.%s",
+    (_name, field, without, withIt) => {
+      expect(field in without()).toBe(false);
+      expect(field in withIt()).toBe(true);
+    },
+  );
 });

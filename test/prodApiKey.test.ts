@@ -107,8 +107,15 @@ describe(
       const blockedUrl = "https://www.npmjs.com/package/url-metadata/v/5.4.3";
 
       await expect(client.extractUrlPreview(blockedUrl)).rejects.toMatchObject({
-        name: "NetworkError",
-        message: expect.stringContaining("Request failed: 502 Bad Gateway"),
+        name: "RobotsBlockedError",
+        requestUrl: blockedUrl,
+        url: blockedUrl,
+        tip: {
+          message: expect.stringContaining(
+            "proxyExtractUrlPreview() or extractUrlPreviewWithProxyFallback()",
+          ),
+          url: "https://minifetch.com/tutorials/unblock-minifetch",
+        },
       });
     });
 
@@ -264,6 +271,7 @@ describe(
         // "robots.txt fetch refused (403)..." once the server change is deployed
         // (npm 403s our robots.txt fetch); matches the old message too until then
         message: expect.stringContaining("robots.txt"),
+        requestUrl: blockedUrl,
         url: blockedUrl,
       });
     });

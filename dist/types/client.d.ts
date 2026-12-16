@@ -427,22 +427,19 @@ export declare class MinifetchClient {
      */
     private _buildRequest;
     /**
-     * Build the request, dispatch to the correct auth handler, then normalize the
-     * response into PaidEndpointResponse.
-     * Note: payment field is only present for x402 responses.
+     * Build the request and dispatch to the correct auth handler. Returns the
+     * server's response as-is (incl. `queryParameters`), plus `payment` for x402.
+     * A non-ok response never gets here: the handler throws a NetworkError.
      *
      * @param endpoint - endpoint path segment, e.g. "/extract/url-metadata"
-     * @param normalizedUrl
-     * @param label - used in error messages
      * @param params - request params (string or boolean values)
      * @param method - "GET" or "POST" (default POST)
      */
     private _makeRequest;
     /**
      * Search-specific request path. Mirrors {@link _makeRequest} but for the
-     * keyword search endpoint: there is no URL, non-OK responses surface as
-     * SearchFailedError (carrying the query), and the server's clamped
-     * `queryParameters` echo is preserved rather than dropped.
+     * keyword search endpoint, typed as SearchKeywordResponse (the server's
+     * clamped `queryParameters` echo is always present).
      *
      * @param params - request params (query + optional limit/descriptionLength)
      * @param method - "GET" or "POST" (default POST)
@@ -452,11 +449,13 @@ export declare class MinifetchClient {
      * Preflight check helper — throws RobotsBlockedError on a robots.txt block,
      * InvalidUrlError when the domain itself is invalid or doesn't exist.
      *
+     * Message and tip come from the server as-is, except the tip's /proxy
+     * wording becomes the client methods (see withProxyMethods).
+     *
      * @param url
      * @param proxySlug - the extract endpoint being checked (e.g. "url-metadata").
-     *   When given, a robots.txt block sets `error.tip` to the proxy methods for
-     *   that endpoint. Omit for the SEO page audit, which has no proxy version.
-     *   The message itself is never changed.
+     *   When given, the server's tip goes on the RobotsBlockedError. Not given for
+     *   checkAndRunSeoPageAudit (yet).
      */
     private _preflightOrThrow;
     /**
@@ -517,10 +516,17 @@ export declare class MinifetchClient {
     /**
      * Re-throw known error types, wrapping unknowns in ExtractionFailedError.
      * An "ssrf blocked" NetworkError becomes an InvalidUrlError.
+     * A "robots blocked" / "robots unreachable" NetworkError becomes a
+     * RobotsBlockedError, same as the checkAnd* methods, keeping the server's
+     * message and tip. Only native routes (extract, SEO audit) send these: the
+     * external proxy routes don't check robots.txt.
+     * On an extract endpoint, the tip's /proxy wording becomes the client methods
+     * (see withProxyMethods); otherwise the tip is passed through as-is.
      *
      * @param error
      * @param url
      * @param label
+     * @param proxySlug - the extract endpoint called (e.g. "url-metadata")
      */
     private _rethrowError;
     /**

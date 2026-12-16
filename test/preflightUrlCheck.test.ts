@@ -19,6 +19,8 @@ describe("preflightUrlCheck() e2e", { timeout: 30000, concurrent: false }, () =>
     const response = await client.preflightUrlCheck("https://minifetch.com");
 
     expect(response.success).toBe(true);
+    expect(response.queryParameters).toEqual({ fresh: false });
+    expect(response.results[0].data.requestUrl).toBe("https://minifetch.com");
     expect(response.results[0].data.url).toBe("https://minifetch.com");
     expect(response.results[0].data.allowed).toBe(true);
     expect(response.results[0].data.message).toContain("allowed by robots.txt");
@@ -67,6 +69,7 @@ describe(
 
       const response = await client.preflightUrlCheck("https://minifetch.com", { fresh: true });
       expect(response.success).toBe(true);
+      expect(response.queryParameters).toEqual({ fresh: true });
       expect(response.results[0].data.allowed).toBe(true);
       expect(response.results[0].data.minifetchCache.hit).toBe(false);
     });
@@ -84,6 +87,7 @@ describe("preflightUrlCheck() fails gracefully", { timeout: 30000, concurrent: f
 
     const response = await client.preflightUrlCheck(dnsErrUrl);
     expect(response.success).toBe(true);
+    expect(response.results[0].data.requestUrl).toBe(dnsErrUrl);
     expect(response.results[0].data.url).toBe(dnsErrUrl);
     expect(response.results[0].data.allowed).toBe(false);
     expect(response.results[0].data.message).toContain("Invalid or non-existent domain");

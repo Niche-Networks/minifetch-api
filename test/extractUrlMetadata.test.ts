@@ -91,8 +91,31 @@ describe(
       const blockedUrl = "https://www.npmjs.com/package/url-metadata/v/5.4.3";
 
       await expect(client.extractUrlMetadata(blockedUrl)).rejects.toMatchObject({
-        name: "NetworkError",
-        message: expect.stringContaining("Request failed: 502 Bad Gateway"),
+        name: "RobotsBlockedError",
+        requestUrl: blockedUrl,
+        url: blockedUrl,
+        // npm refuses our robots.txt fetch (403): the provenance block says so,
+        // rather than claiming robots.txt rules blocked us
+        response: {
+          results: [
+            {
+              data: {
+                proxy: {
+                  robotsTxt: {
+                    allowed: false,
+                    message: expect.stringContaining("robots.txt fetch refused"),
+                  },
+                },
+              },
+            },
+          ],
+        },
+        tip: {
+          message: expect.stringContaining(
+            "proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()",
+          ),
+          url: "https://minifetch.com/tutorials/unblock-minifetch",
+        },
       });
     });
 

@@ -1,11 +1,36 @@
 /**
+ * A Minifetch JSON response body, exactly as the server sent it (open-ended).
+ */
+export type ServerResponseBody = Record<string, any>;
+
+/**
+ * What to try next, as the server sends it: a sentence and a link.
+ */
+export interface ServerTip {
+  /** ex: "Blocked for Minifetch. If this is not your site, use the /proxy/ routes, ..." */
+  message: string;
+  /** ex: "https://minifetch.com/tutorials/unblock-minifetch" */
+  url: string;
+}
+
+/**
  * Result from preflight URL check (free endpoint)
  * Note: This is the ONLY endpoint that doesn't require payment
  */
 export interface PreflightCheckResponse {
   success: boolean;
+  /** The request params the server applied, echoed back as-is */
+  queryParameters: {
+    /** Whether the robots.txt cache was bypassed (default false) */
+    fresh: boolean;
+  };
+  /** Present when the url is not allowed: what to do about it */
+  tip?: ServerTip;
   results: Array<{
     data: {
+      /** The url checked, sanitized and normalized */
+      requestUrl: string;
+      /** Always equal to requestUrl: the preflight follows no redirects */
       url: string;
       allowed: boolean;
       message?: string;
@@ -22,6 +47,8 @@ export interface PreflightCheckResponse {
 export interface PaidEndpointResponse {
   /** Minifetch API success (200, ok) **/
   success: boolean;
+  /** The request params the server applied, echoed back as-is. **/
+  queryParameters?: Record<string, string | boolean>;
   /** Data returned from the Minifetch.com API **/
   results: Array<{
     data: {

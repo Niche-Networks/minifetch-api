@@ -3,7 +3,7 @@ import { config } from "dotenv";
 
 import { describe, it, expect, afterEach, beforeEach } from "vitest";
 import { MinifetchClient } from "../src/client.js";
-import { InvalidUrlError, NetworkError } from "../src/types/errors.js";
+import { InvalidUrlError, NetworkError, RobotsBlockedError } from "../src/types/errors.js";
 config({ path: ".env-dev" });
 
 beforeEach(async () => {
@@ -79,7 +79,7 @@ describe("x402: runSeoPageAudit() fails gracefully", { timeout: 30000, concurren
 
     const blockedUrl = "https://www.npmjs.com/package/url-metadata/v/5.4.3";
 
-    await expect(client.runSeoPageAudit(blockedUrl)).rejects.toThrow(NetworkError);
+    await expect(client.runSeoPageAudit(blockedUrl)).rejects.toThrow(RobotsBlockedError);
   });
 
   it("throws on URL w unsupported file extension", async () => {
