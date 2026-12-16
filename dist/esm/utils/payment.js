@@ -46,8 +46,8 @@ export async function handlePayment(url, config, init) {
         // Default GET when no init passed; init carries method + JSON body for POST.
         const response = await fetchWithPayment(url, init ?? { method: "GET" });
         if (!response.ok) {
-            const serverMessage = await readServerMessage(response);
-            throw new NetworkError(`Request failed: ${response.status} ${response.statusText}${serverMessage ? ` — ${serverMessage}` : ""}`, undefined, { statusCode: response.status });
+            const { message: serverMessage, tip, body } = await readServerError(response);
+            throw new NetworkError(`Request failed: ${response.status} ${response.statusText}${serverMessage ? ` — ${serverMessage}` : ""}`, undefined, { statusCode: response.status, tip, response: body });
         }
         const httpClient = new x402HTTPClient(_x402Client);
         const paymentResponse = httpClient.getPaymentSettleResponse(name => response.headers.get(name));
@@ -91,8 +91,8 @@ export async function handleApiKeyRequest(url, config, init) {
         },
     });
     if (!response.ok) {
-        const serverMessage = await readServerMessage(response);
-        throw new NetworkError(`Request failed: ${response.status} ${response.statusText}${serverMessage ? ` — ${serverMessage}` : ""}`, undefined, { statusCode: response.status });
+        const { message: serverMessage, tip, body } = await readServerError(response);
+        throw new NetworkError(`Request failed: ${response.status} ${response.statusText}${serverMessage ? ` — ${serverMessage}` : ""}`, undefined, { statusCode: response.status, tip, response: body });
     }
     return { response };
 }
@@ -115,22 +115,32 @@ function getExplorerLink(config, txHash) {
     }
 }
 /**
- * Best-effort read of the server's error message from a non-ok response, to
- * append to the NetworkError message. Minifetch fetch-error bodies carry it at
- * results[0].error.message, a fixed string (ex: "upstream forbidden"). Other
- * error shapes (auth, credits) yield nothing here.
+ * Best-effort read of a non-ok response's JSON body, for the NetworkError:
+ *  - `message`: the server's reason. Fetch errors carry it at
+ *    results[0].error.message, a fixed string (ex: "upstream forbidden");
+ *    API-key auth / credits errors at the top level (ex: "No credits
+ *    remaining. ..."). x402 payment errors have none (only `error`).
+ *  - `tip`: the top-level `tip: { message, url }`, when there is something to
+ *    try next.
+ *  - `body`: the whole parsed body, as-is.
  *
  * @param response - non-ok Response (body is consumed)
  */
-export async function readServerMessage(response) {
+export async function readServerError(response) {
     try {
         const body = (await response.json());
+        if (!body || typeof body !== "object")
+            return {};
         // TODO: revisit this approach when we scale up to multiple results per request
-        const message = body?.results?.[0]?.error?.message;
-        return typeof message === "string" ? message : undefined;
+        const message = body.results?.[0]?.error?.message ?? body.message;
+        return {
+            message: typeof message === "string" ? message : undefined,
+            tip: body.tip ?? undefined,
+            body,
+        };
     }
     catch {
-        return undefined;
+        return {};
     }
 }
 /**

@@ -1,4 +1,23 @@
 /**
+ * The url fields the server reported, lifted as-is from `response.results[0]`:
+ * only the keys it sent. `requestUrl` is the url Minifetch was asked for, `url`
+ * the last url in the redirect chain (where it failed; equal to requestUrl when
+ * no redirect was followed), `upstreamStatusCode` the target's own HTTP status.
+ *
+ * @param response - the server's JSON response body
+ */
+function serverUrlFields(response) {
+    // TODO: revisit when we scale up to multiple results per request
+    const result = response?.results?.[0];
+    return {
+        ...(typeof result?.data?.requestUrl === "string" && { requestUrl: result.data.requestUrl }),
+        ...(typeof result?.data?.url === "string" && { url: result.data.url }),
+        ...(typeof result?.error?.statusCode === "number" && {
+            upstreamStatusCode: result.error.statusCode,
+        }),
+    };
+}
+/**
  * Base error class for all Minifetch errors
  */
 export class MinifetchError extends Error {
@@ -16,16 +35,32 @@ export class MinifetchError extends Error {
  * Thrown when URL validation fails
  */
 export class InvalidUrlError extends MinifetchError {
-    url;
     /**
      *
-     * @param url
-     * @param message
+     * @param requestUrl - the url the client was about to send; used only when
+     *   there is no server response (the client's own validation)
+     * @param message - the client's validation message, or the server's reason as-is
+     * @param tip - the server's tip, when it sent one
+     * @param response - the server's JSON response body, as-is; `requestUrl` and
+     *   `url` are then the server's, as it sent them
      */
-    constructor(url, message) {
-        super(message || `Invalid url: ${url}`);
+    constructor(requestUrl, message, tip, response) {
+        super(message ?? "");
         this.name = "InvalidUrlError";
-        this.url = url;
+        if (response) {
+            const fields = serverUrlFields(response);
+            if (fields.requestUrl)
+                this.requestUrl = fields.requestUrl;
+            if (fields.url)
+                this.url = fields.url;
+        }
+        else if (typeof requestUrl === "string" && requestUrl) {
+            this.requestUrl = requestUrl;
+        }
+        if (tip)
+            this.tip = tip;
+        if (response)
+            this.response = response;
         Object.setPrototypeOf(this, InvalidUrlError.prototype);
     }
 }
@@ -33,19 +68,25 @@ export class InvalidUrlError extends MinifetchError {
  * Thrown when robots.txt blocks the request
  */
 export class RobotsBlockedError extends MinifetchError {
-    url;
     /**
      *
-     * @param url
-     * @param message
-     * @param tip - optional pointer to another way to fetch the url
+     * @param message - the server's reason, as-is
+     * @param tip - the server's tip, when it sent one
+     * @param response - the server's JSON response body, as-is; `requestUrl` and
+     *   `url` are the server's, as it sent them
      */
-    constructor(url, message, tip) {
-        super(message || `URL is blocked by robots.txt`);
+    constructor(message, tip, response) {
+        super(message ?? "");
         this.name = "RobotsBlockedError";
-        this.url = url;
+        const fields = serverUrlFields(response);
+        if (fields.requestUrl)
+            this.requestUrl = fields.requestUrl;
+        if (fields.url)
+            this.url = fields.url;
         if (tip)
             this.tip = tip;
+        if (response)
+            this.response = response;
         Object.setPrototypeOf(this, RobotsBlockedError.prototype);
     }
 }
@@ -53,8 +94,6 @@ export class RobotsBlockedError extends MinifetchError {
  * Thrown when payment fails
  */
 export class PaymentFailedError extends MinifetchError {
-    network;
-    originalError;
     /**
      *
      * @param message
@@ -64,8 +103,10 @@ export class PaymentFailedError extends MinifetchError {
     constructor(message, network, originalError) {
         super(message);
         this.name = "PaymentFailedError";
-        this.network = network;
-        this.originalError = originalError;
+        if (network)
+            this.network = network;
+        if (originalError)
+            this.originalError = originalError;
         Object.setPrototypeOf(this, PaymentFailedError.prototype);
     }
 }
@@ -73,22 +114,23 @@ export class PaymentFailedError extends MinifetchError {
  * Thrown when extraction/fetch fails
  */
 export class ExtractionFailedError extends MinifetchError {
-    url;
-    statusCode;
-    originalError;
+    /** The url the client sent (the server's answer couldn't be read, so no `url`). */
+    requestUrl;
     /**
      *
-     * @param url
+     * @param requestUrl - the url the client sent
      * @param message
      * @param statusCode
      * @param originalError
      */
-    constructor(url, message, statusCode, originalError) {
+    constructor(requestUrl, message, statusCode, originalError) {
         super(message);
         this.name = "ExtractionFailedError";
-        this.url = url;
-        this.statusCode = statusCode;
-        this.originalError = originalError;
+        this.requestUrl = requestUrl;
+        if (statusCode !== undefined)
+            this.statusCode = statusCode;
+        if (originalError)
+            this.originalError = originalError;
         Object.setPrototypeOf(this, ExtractionFailedError.prototype);
     }
 }
@@ -110,7 +152,6 @@ export class ConfigurationError extends MinifetchError {
  * Thrown when network/API communication fails
  */
 export class NetworkError extends MinifetchError {
-    originalError;
     /**
      *
      * @param message
@@ -120,9 +161,23 @@ export class NetworkError extends MinifetchError {
     constructor(message, originalError, details) {
         super(message);
         this.name = "NetworkError";
-        this.originalError = originalError;
+        if (originalError)
+            this.originalError = originalError;
         if (details?.statusCode !== undefined)
             this.statusCode = details.statusCode;
+        // Assignment order is the order the fields print in: url fields before tip and response.
+        const fields = serverUrlFields(details?.response);
+        if (fields.requestUrl)
+            this.requestUrl = fields.requestUrl;
+        if (fields.url)
+            this.url = fields.url;
+        if (fields.upstreamStatusCode !== undefined) {
+            this.upstreamStatusCode = fields.upstreamStatusCode;
+        }
+        if (details?.tip)
+            this.tip = details.tip;
+        if (details?.response)
+            this.response = details.response;
         Object.setPrototypeOf(this, NetworkError.prototype);
     }
 }
@@ -152,8 +207,6 @@ export class InvalidQueryError extends MinifetchError {
  */
 export class SearchFailedError extends MinifetchError {
     query;
-    statusCode;
-    originalError;
     /**
      *
      * @param query
@@ -165,8 +218,10 @@ export class SearchFailedError extends MinifetchError {
         super(message);
         this.name = "SearchFailedError";
         this.query = query;
-        this.statusCode = statusCode;
-        this.originalError = originalError;
+        if (statusCode !== undefined)
+            this.statusCode = statusCode;
+        if (originalError)
+            this.originalError = originalError;
         Object.setPrototypeOf(this, SearchFailedError.prototype);
     }
 }

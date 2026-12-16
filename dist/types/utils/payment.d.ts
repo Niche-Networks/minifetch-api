@@ -1,5 +1,5 @@
 import type { InitializedConfig } from "../types/config.js";
-import type { PaymentInfo } from "../types/responses.js";
+import type { PaymentInfo, ServerResponseBody, ServerTip } from "../types/responses.js";
 /**
  * Handle x402 payment flow using Coinbase x402 client pattern
  * 1. Initialize x402Client and register payment scheme
@@ -27,11 +27,19 @@ export declare function handleApiKeyRequest(url: string, config: InitializedConf
     response: Response;
 }>;
 /**
- * Best-effort read of the server's error message from a non-ok response, to
- * append to the NetworkError message. Minifetch fetch-error bodies carry it at
- * results[0].error.message, a fixed string (ex: "upstream forbidden"). Other
- * error shapes (auth, credits) yield nothing here.
+ * Best-effort read of a non-ok response's JSON body, for the NetworkError:
+ *  - `message`: the server's reason. Fetch errors carry it at
+ *    results[0].error.message, a fixed string (ex: "upstream forbidden");
+ *    API-key auth / credits errors at the top level (ex: "No credits
+ *    remaining. ..."). x402 payment errors have none (only `error`).
+ *  - `tip`: the top-level `tip: { message, url }`, when there is something to
+ *    try next.
+ *  - `body`: the whole parsed body, as-is.
  *
  * @param response - non-ok Response (body is consumed)
  */
-export declare function readServerMessage(response: Response): Promise<string | undefined>;
+export declare function readServerError(response: Response): Promise<{
+    message?: string;
+    tip?: ServerTip;
+    body?: ServerResponseBody;
+}>;

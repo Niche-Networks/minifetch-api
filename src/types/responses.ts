@@ -20,7 +20,7 @@ export interface ServerTip {
 export interface PreflightCheckResponse {
   success: boolean;
   /** The request params the server applied, echoed back as-is */
-  queryParameters?: {
+  queryParameters: {
     /** Whether the robots.txt cache was bypassed (default false) */
     fresh: boolean;
   };
@@ -29,7 +29,7 @@ export interface PreflightCheckResponse {
   results: Array<{
     data: {
       /** The url checked, sanitized and normalized */
-      requestUrl?: string;
+      requestUrl: string;
       /** Always equal to requestUrl: the preflight follows no redirects */
       url: string;
       allowed: boolean;
