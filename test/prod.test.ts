@@ -51,11 +51,11 @@ describe("prod e2e", { concurrent: false }, () => {
     for (const [method, param] of METHODS) {
       try {
         const response = await (client as any)[method](param);
-        console.log(method, param, `success: ${response.success}`);
+        // console.log(method, param, `success: ${response.success}`);
         if (!response.success) failed.push(method);
         // console.log(response.results[0].data);
       } catch (err) {
-        console.log(method, param, err);
+        // console.log(method, param, err);
         failed.push(method);
       }
     }
@@ -66,22 +66,22 @@ describe("prod e2e", { concurrent: false }, () => {
   it("hammer prod", async () => {
     console.time("hammering-prod");
 
-    const client = new MinifetchClient({
-      network: "base",
-      privateKey: process.env.BASE_PRIVATE_KEY as any,
-    });
-
     // const client = new MinifetchClient({
-    //   apiKey: process.env.MINIFETCH_API_KEY as string,
+    //   network: "base",
+    //   privateKey: process.env.BASE_PRIVATE_KEY as any,
     // });
 
+    const client = new MinifetchClient({
+      apiKey: process.env.MINIFETCH_API_KEY as string,
+    });
+
     // Fire N requests with Promise.all — true parallel, same tick, reproduces bug
-    // const N = 30;
-    // await Promise.all(
-    //   Array.from({ length: N }, () =>
-    //     client.extractUrlMetadata('https://example.com')
-    //   )
-    // );
+    const N = 30;
+    await Promise.all(
+      Array.from({ length: N }, () =>
+        client.extractUrlMetadata('https://example.com')
+      )
+    );
 
     // Fire N requests with Promise.all — true parallel, same tick, reproduces bug
     const urls = [
@@ -92,7 +92,7 @@ describe("prod e2e", { concurrent: false }, () => {
       "https://example.com",
       "https://archive.org",
       "https://creativecommons.org",
-      "https://fsf.org",
+      "https://wikipedia.org",
       "https://debian.org",
       "https://kernel.org",
     ];
@@ -105,7 +105,7 @@ describe("prod e2e", { concurrent: false }, () => {
         urls[i],
         response.status === "fulfilled" ? response.value.success : response.reason,
       );
-      // console.log(response.value.results[0].data);
+      console.log(response.value.results[0].data);
     });
     console.timeEnd("hammering-prod");
     expect(responses.every(r => r.status === "fulfilled" && r.value.success)).toBe(true);
