@@ -119,7 +119,7 @@ describe(
       });
     });
 
-    it("throws on DNS lookup error", async () => {
+    it("throws InvalidUrlError on DNS lookup error (server: dns lookup failed)", async () => {
       const client = new MinifetchClient({
         network: "base-sepolia",
         privateKey: process.env.BASE_PRIVATE_KEY as any,
@@ -128,8 +128,9 @@ describe(
       const dnsErrUrl = "https://mydns2.errrrrr";
 
       await expect(client.extractUrlMetadata(dnsErrUrl)).rejects.toMatchObject({
-        name: "NetworkError",
-        message: expect.stringContaining("Request failed: 502 Bad Gateway"),
+        name: "InvalidUrlError",
+        message: "dns lookup failed",
+        requestUrl: expect.stringContaining("mydns2.errrrrr"),
       });
     });
 

@@ -8,7 +8,7 @@
 import { config } from "dotenv";
 import { describe, it, expect, beforeEach } from "vitest";
 import { MinifetchClient } from "../src/client.js";
-import { ConfigurationError, InvalidUrlError, NetworkError } from "../src/types/errors.js";
+import { ConfigurationError, InvalidUrlError } from "../src/types/errors.js";
 config({ path: ".env-prod" });
 
 const TEST_URL = "https://minifetch.com";
@@ -119,7 +119,7 @@ describe(
       });
     });
 
-    it("throws on DNS lookup error", async () => {
+    it("throws InvalidUrlError on DNS lookup error (server: dns lookup failed)", async () => {
       const client = new MinifetchClient({
         apiKey: process.env.MINIFETCH_API_KEY as string,
       });
@@ -127,8 +127,9 @@ describe(
       const dnsErrUrl = "https://mydns2.errrrrr";
 
       await expect(client.extractUrlPreview(dnsErrUrl)).rejects.toMatchObject({
-        name: "NetworkError",
-        message: expect.stringContaining("Request failed: 502 Bad Gateway"),
+        name: "InvalidUrlError",
+        message: "dns lookup failed",
+        requestUrl: expect.stringContaining("mydns2.errrrrr"),
       });
     });
 

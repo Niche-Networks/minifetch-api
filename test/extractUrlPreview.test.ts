@@ -83,7 +83,7 @@ describe(
       await expect(client.extractUrlPreview(blockedUrl)).rejects.toThrow(RobotsBlockedError);
     });
 
-    it("throws on DNS lookup error", async () => {
+    it("throws InvalidUrlError on DNS lookup error (server: dns lookup failed)", async () => {
       const client = new MinifetchClient({
         network: "base-sepolia",
         privateKey: process.env.BASE_PRIVATE_KEY as any,
@@ -91,7 +91,11 @@ describe(
 
       const dnsErrUrl = "https://mydns2.errrrrr";
 
-      await expect(client.extractUrlPreview(dnsErrUrl)).rejects.toThrow(NetworkError);
+      await expect(client.extractUrlPreview(dnsErrUrl)).rejects.toMatchObject({
+        name: "InvalidUrlError",
+        message: "dns lookup failed",
+        requestUrl: expect.stringContaining("mydns2.errrrrr"),
+      });
     });
 
     it("throws on malformed URL", async () => {

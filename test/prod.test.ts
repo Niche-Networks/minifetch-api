@@ -55,7 +55,7 @@ describe("prod e2e", { concurrent: false }, () => {
         if (!response.success) failed.push(method);
         // console.log(response.results[0].data);
       } catch (err) {
-        // console.log(method, param, err);
+        console.error(method, param, err);
         failed.push(method);
       }
     }

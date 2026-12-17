@@ -82,7 +82,7 @@ describe("x402: extractUrlLinks() fails gracefully", { timeout: 30000, concurren
     await expect(client.extractUrlLinks(blockedUrl)).rejects.toThrow(RobotsBlockedError);
   });
 
-  it("throws on DNS lookup error", async () => {
+  it("throws InvalidUrlError on DNS lookup error (server: dns lookup failed)", async () => {
     const client = new MinifetchClient({
       network: "base-sepolia",
       privateKey: process.env.BASE_PRIVATE_KEY as any,
@@ -90,7 +90,11 @@ describe("x402: extractUrlLinks() fails gracefully", { timeout: 30000, concurren
 
     const dnsErrUrl = "https://mydns2.errrrrr";
 
-    await expect(client.extractUrlLinks(dnsErrUrl)).rejects.toThrow(NetworkError);
+    await expect(client.extractUrlLinks(dnsErrUrl)).rejects.toMatchObject({
+      name: "InvalidUrlError",
+      message: "dns lookup failed",
+      requestUrl: expect.stringContaining("mydns2.errrrrr"),
+    });
   });
 
   it("throws on malformed URL", async () => {
