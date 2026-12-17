@@ -301,8 +301,6 @@ Reasons when fetching a target URL failed:
 | `upstream payment required` | 502 | The target URL returned 402 (paywalled) |
 | `upstream error` | 502 | Any other error, or the connection failed |
 | `upstream too many redirects` | 502 | Redirect chain too long |
-| `dns lookup failed` | 502 | The domain doesn't resolve |
-| `invalid url` | 400 | Missing, malformed or unsupported URL |
 | `queue timeout` | 503 | Timed out waiting on the site's crawl delay, retry later |
 | `fetch error` | 503 | The page timed out or the fetch failed, retry later |
 | `proxy provider error` | 503 | The external proxy provider failed (external proxy methods only), retry later |
@@ -314,7 +312,7 @@ Other `statusCode` values:
 - `400` - a bad option, ex: an invalid `country`, or `fields` that aren't available on the external proxy. The message says which.
 - `401` - API key missing, invalid or revoked.
 - `402` - out of credits (API key) or out of USDC (x402). Top up and retry.
-- `429` - too many requests. Back off and retry, max 5-10 requests per second.
+- `429` - too many requests (`rate limited`), max 10 requests per second per IP. Wait the response's `Retry-After` seconds and retry.
 
 **RobotsBlockedError** — robots.txt blocks the URL to the Minifetch native proxy. Nothing was charged. `err.message` is the reason, passed through from the server.
 
@@ -323,7 +321,14 @@ Other `statusCode` values:
 
 **ExtractionFailedError** / **SearchFailedError** — an unexpected failure, ex: a response that isn't valid JSON. The message includes the cause. `err.requestUrl` / `err.query` is what was sent.
 
-**InvalidUrlError** — the URL is malformed, too long, or domain doesn't exist. Correct it and try again. When the server rejected it (ex: `Invalid or non-existent domain`, `ssrf blocked`), `err.message` is the server's reason, and `err.tip` / `err.response` carry the server's tip and JSON response body, as-is.
+**InvalidUrlError** — the URL is malformed, too long, or domain doesn't exist. Correct it and try again. When the server rejected it, `err.message` is the server's reason, and `err.tip` / `err.response` carry the server's tip and JSON response body, as-is:
+
+| Reason in `message` | What happened |
+|---|---|
+| `invalid url` | Missing, malformed or unsupported URL (server status 400) |
+| `dns lookup failed` | The domain doesn't resolve (server status 502) |
+| `ssrf blocked` | A private, loopback or reserved address (server status 502) |
+| `Invalid or non-existent domain` | The preflight found the domain doesn't exist (`checkAnd<X>()`) |
 
 **PaymentFailedError** — the x402 payment couldn't be made, ex: a wallet or signing problem. `err.network` says which network.
 

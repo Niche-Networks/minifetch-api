@@ -1,5 +1,11 @@
 # CHANGELOG
 
+1.11.1
+- error handling tech debt, cont'd:
+  - README: `429` is `rate limited` with a `Retry-After` header
+  - `InvalidUrlError` whenever the server says the URL itself is unusable: `invalid url`, `ssrf blocked` or `dns lookup failed`, from every method including `preflightUrlCheck()`. The message, tip and response body are the server's, as-is
+  - behavior change: `dns lookup failed` from `extract<X>()`, `proxyExtract<X>()`, `runSeoPageAudit()` and `extract<X>WithProxyFallback()`, and `invalid url` from any method (ex: a file URL passed to `preflightUrlCheck()`), were a `NetworkError`. A non-existent domain is now an `InvalidUrlError` on every path, as it already was via `checkAnd<X>()`
+
 1.11.0
 - error handling tech debt
   - `extract<X>()` methods (metadata, links, preview, content) and `runSeoPageAudit()` now throw `RobotsBlockedError` when the server finds the URL blocked by robots.txt, matching `checkAndExtract<X>()` / `checkAndRunSeoPageAudit()`. The message is the server's, `robots blocked` or `robots unreachable`; `url` is set, and `tip` is the server's. Previously a `NetworkError: Request failed: 502 Bad Gateway — robots blocked`

@@ -333,7 +333,6 @@ describe("extract*WithProxyFallback unit tests", () => {
   it.each([
     ["upstream not found", 404],
     ["upstream error", 500],
-    ["dns lookup failed", undefined],
   ] as Array<[string, number | undefined]>)(
     "native fails for another reason (%s): rethrown, proxy never called",
     async (message, upstreamStatus) => {
@@ -349,6 +348,19 @@ describe("extract*WithProxyFallback unit tests", () => {
       expect(paths(calls)).toEqual([PREFLIGHT, NATIVE]);
     },
   );
+
+  it("native 'dns lookup failed': an InvalidUrlError, proxy never called", async () => {
+    const calls = stubFetch({
+      [PREFLIGHT]: preflight(true),
+      [NATIVE]: fetchError("dns lookup failed"),
+    });
+    await expect(client().extractUrlMetadataWithProxyFallback(TARGET)).rejects.toMatchObject({
+      name: "InvalidUrlError",
+      message: "dns lookup failed",
+      requestUrl: TARGET,
+    });
+    expect(paths(calls)).toEqual([PREFLIGHT, NATIVE]);
+  });
 
   it("proxy also fails: its error is rethrown, never steps up to render", async () => {
     const calls = stubFetch({
@@ -487,7 +499,7 @@ describe("server tip + robots.txt block (server-side) unit tests", () => {
     expect("tip" in error).toBe(false);
   });
 
-  it("preflightUrlCheck: a 400 keeps the server's tip as-is", async () => {
+  it("preflightUrlCheck: a 400 'invalid url' is an InvalidUrlError, keeping the server's tip as-is", async () => {
     const tip: ServerTip = {
       message:
         "Pass the page URL you want to fetch, not a file URL. url-check reads that site's robots.txt for you.",
@@ -506,9 +518,8 @@ describe("server tip + robots.txt block (server-side) unit tests", () => {
         ),
     });
     await expect(client().preflightUrlCheck(TARGET)).rejects.toMatchObject({
-      name: "NetworkError",
-      message: "Preflight check failed: 400 Bad Request — invalid url",
-      statusCode: 400,
+      name: "InvalidUrlError",
+      message: "invalid url",
       tip,
     });
   });
@@ -576,6 +587,32 @@ describe("NetworkError details from server error response unit tests", () => {
       // extract routes echo the requested url, never a url (a blocked hop may be internal)
       expect(error.requestUrl).toBe("http://0.0.0.0");
       expect("url" in error).toBe(false);
+    },
+  );
+
+  it.each([
+    ["extractUrlMetadata", "/extract/url-metadata", "dns lookup failed", 502],
+    ["runSeoPageAudit", "/run/seo-page-audit", "dns lookup failed", 502],
+    ["proxyExtractUrlLinks", "/proxy/extract/url-links", "dns lookup failed", 502],
+    ["extractUrlMetadata", "/extract/url-metadata", "invalid url", 400],
+    ["proxyExtractUrlLinks", "/proxy/extract/url-links", "invalid url", 400],
+  ])(
+    "%s (%s): '%s' is an InvalidUrlError, with the server's body",
+    async (method, path, message, status) => {
+      stubFetch({
+        [path]: () =>
+          json(
+            status,
+            { success: false, results: [{ data: { requestUrl: TARGET }, error: { message } }] },
+            status === 400 ? "Bad Request" : "Bad Gateway",
+          ),
+      });
+      const error = await (client() as any)[method](TARGET).catch((e: any) => e);
+
+      expect(error.name).toBe("InvalidUrlError");
+      expect(error.message).toBe(message);
+      expect(error.requestUrl).toBe(TARGET);
+      expect(error.response).toMatchObject({ results: [{ error: { message } }] });
     },
   );
 
