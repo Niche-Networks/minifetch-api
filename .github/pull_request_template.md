@@ -27,13 +27,12 @@ ___
 - [ ] package.json: ensure engines.node version(s) still correct
     - [ ] test against older engine versions
     - [ ] ensure any new deps work too: `$ npm view <new package> engines`
-- [ ] package.json: bump version
 - [ ] update README
 - [ ] update CHANGELOG
-- [ ] `pnpm dist:clean`
-- [ ] `pnpm build`
+- [ ] package.json: bump version
 - [ ] commit and push to origin main
+- [ ] `pnpm dist:clean`
+- [ ] `npm publish ./` (builds /dist files first)
 - [ ] git tag new version of main
         `$ git tag 1.0`
         `$ git push origin 1.0`
-- [ ] `npm publish ./`
