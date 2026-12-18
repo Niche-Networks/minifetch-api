@@ -515,7 +515,8 @@ export declare class MinifetchClient {
     private _extractWithProxyFallback;
     /**
      * Re-throw known error types, wrapping unknowns in ExtractionFailedError.
-     * An "ssrf blocked" NetworkError becomes an InvalidUrlError.
+     * An "invalid url" / "ssrf blocked" / "dns lookup failed" NetworkError
+     * becomes an InvalidUrlError (see UNUSABLE_URL_SERVER_MESSAGES).
      * A "robots blocked" / "robots unreachable" NetworkError becomes a
      * RobotsBlockedError, same as the checkAnd* methods, keeping the server's
      * message and tip. Only native routes (extract, SEO audit) send these: the

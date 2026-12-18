@@ -35,8 +35,18 @@ const BLOCKED_SERVER_MESSAGES = new Set([
  * (including one the server adds later) is treated as a robots.txt block.
  */
 const PREFLIGHT_BAD_DOMAIN = "non-existent domain";
-/** Server error message when the SSRF guard refuses a non-public target address (every route). */
-const SSRF_BLOCKED_SERVER_MESSAGE = "ssrf blocked";
+/**
+ * Server error messages meaning the url itself is unusable, on every route:
+ * missing, malformed or unsupported (`invalid url`), a non-public address the
+ * SSRF guard refused (`ssrf blocked`), or a domain that doesn't resolve
+ * (`dns lookup failed`). Surfaced as an InvalidUrlError carrying the server's
+ * message, same as the client's own url validation.
+ */
+const UNUSABLE_URL_SERVER_MESSAGES = new Set([
+    "invalid url",
+    "ssrf blocked",
+    "dns lookup failed",
+]);
 /**
  * The server's tip as-is, except its /proxy route wording (written for raw API
  * callers) is swapped for the client methods that call those routes. `url` and
@@ -135,9 +145,8 @@ export class MinifetchClient {
             const response = await fetch(requestUrl, init);
             if (!response.ok) {
                 const { message: serverMessage, tip, body } = await readServerError(response);
-                // Private / loopback / reserved target: the url itself is unusable, not a
-                // network failure (same treatment as a non-existent domain)
-                if (serverMessage === SSRF_BLOCKED_SERVER_MESSAGE) {
+                // The url itself is unusable, not a network failure
+                if (serverMessage !== undefined && UNUSABLE_URL_SERVER_MESSAGES.has(serverMessage)) {
                     throw new InvalidUrlError(url, serverMessage, tip, body);
                 }
                 // Otherwise append the server's message, same as the paid methods
@@ -810,7 +819,8 @@ export class MinifetchClient {
     }
     /**
      * Re-throw known error types, wrapping unknowns in ExtractionFailedError.
-     * An "ssrf blocked" NetworkError becomes an InvalidUrlError.
+     * An "invalid url" / "ssrf blocked" / "dns lookup failed" NetworkError
+     * becomes an InvalidUrlError (see UNUSABLE_URL_SERVER_MESSAGES).
      * A "robots blocked" / "robots unreachable" NetworkError becomes a
      * RobotsBlockedError, same as the checkAnd* methods, keeping the server's
      * message and tip. Only native routes (extract, SEO audit) send these: the
@@ -829,9 +839,8 @@ export class MinifetchClient {
             // TODO: revisit when we scale up to multiple results per request
             const reason = error.response?.results?.[0]?.error?.message;
             const tip = proxySlug ? withProxyMethods(error.tip, proxySlug) : error.tip;
-            // SSRF refusal (private / loopback / reserved target): the url itself is
-            // unusable, same as preflightUrlCheck.
-            if (reason === SSRF_BLOCKED_SERVER_MESSAGE) {
+            // The url itself is unusable, same as preflightUrlCheck.
+            if (typeof reason === "string" && UNUSABLE_URL_SERVER_MESSAGES.has(reason)) {
                 throw new InvalidUrlError(url, reason, tip, error.response);
             }
             if (error.statusCode === 502 &&
