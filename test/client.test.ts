@@ -1,7 +1,7 @@
 // First, set env
 import { config } from "dotenv";
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { MinifetchClient } from "../src/client.js";
 import { ConfigurationError } from "../src/types/errors.js";
 config({ path: ".env-dev" });
@@ -63,5 +63,59 @@ describe("apiKey: MinifetchClient", { timeout: 30000, concurrent: false }, () =>
   it("throws ConfigurationError if apiKey has wrong prefix", () => {
     expect(() => new MinifetchClient({ apiKey: "sk_live_abc123" })).toThrow(ConfigurationError);
     expect(() => new MinifetchClient({ apiKey: "sk_live_abc123" })).toThrow("must start with");
+  });
+});
+
+describe("apiKey: apiBaseUrl override", () => {
+  const PROD_KEY = "mf_prod_abc123def456abc123def456abc123de";
+  const DEV_KEY = "mf_dev_abc123def456abc123def456abc123de";
+  const PATH = "/api/v1/extract/url-metadata";
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // The url a paid call is sent to; fetch is stubbed, nothing real is contacted
+  const requestedUrl = async (apiKey: string, apiBaseUrl?: string) => {
+    const fetchStub = vi.fn(async (..._args: unknown[]) =>
+      Response.json({ success: true, results: [{ data: {} }] }),
+    );
+    vi.stubGlobal("fetch", fetchStub);
+    await new MinifetchClient({ apiKey, apiBaseUrl }).extractUrlMetadata("https://example.com");
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    return String(fetchStub.mock.calls[0][0]);
+  };
+
+  it("not passed: inferred from the key prefix", async () => {
+    expect(await requestedUrl(PROD_KEY)).toBe(`https://minifetch.com${PATH}`);
+    expect(await requestedUrl(DEV_KEY)).toBe(`http://localhost:4021${PATH}`);
+  });
+
+  it("passed: requests go there, whatever the key prefix", async () => {
+    expect(await requestedUrl(PROD_KEY, "http://127.0.0.1:5000")).toBe(
+      `http://127.0.0.1:5000${PATH}`,
+    );
+    expect(await requestedUrl(DEV_KEY, "http://127.0.0.1:5000")).toBe(
+      `http://127.0.0.1:5000${PATH}`,
+    );
+  });
+
+  it("trailing slash is stripped", async () => {
+    expect(await requestedUrl(PROD_KEY, "http://127.0.0.1:5000/")).toBe(
+      `http://127.0.0.1:5000${PATH}`,
+    );
+  });
+
+  it.each([
+    ["empty", ""],
+    ["no protocol", "127.0.0.1:5000"],
+    ["not http(s)", "ftp://127.0.0.1"],
+    ["has a path", "http://127.0.0.1:5000/api/v1"],
+    ["has a query string", "http://127.0.0.1:5000?a=b"],
+    ["has credentials", "http://user:pass@127.0.0.1:5000"],
+  ])("throws ConfigurationError if %s", (_label, apiBaseUrl) => {
+    const fn = () => new MinifetchClient({ apiKey: PROD_KEY, apiBaseUrl });
+    expect(fn).toThrow(ConfigurationError);
+    expect(fn).toThrow("Invalid apiBaseUrl");
   });
 });

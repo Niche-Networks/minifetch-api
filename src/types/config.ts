@@ -16,12 +16,14 @@ export interface X402Config {
 
 /**
  * Config for Stripe-backed API key auth.
- * apiBaseUrl is inferred from the key prefix:
+ * apiBaseUrl is inferred from the key prefix unless you pass one:
  *   mf_prod_* → https://minifetch.com
  *   mf_dev_*  → http://localhost:4021
  */
 export interface ApiKeyConfig {
   apiKey: string;
+  /** Origin to call instead, ex: "http://127.0.0.1:4021". Your API key is sent to it. */
+  apiBaseUrl?: string;
 }
 
 export type ClientConfig = X402Config | ApiKeyConfig;

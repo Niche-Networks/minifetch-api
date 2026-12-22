@@ -37,7 +37,8 @@ export function initConfig(config) {
 }
 /**
  * Initialize config for API key auth mode.
- * Infers apiBaseUrl from the key prefix (mf_prod_* → prod, mf_dev_* → dev).
+ * Uses config.apiBaseUrl if passed, otherwise infers it from the key prefix
+ * (mf_prod_* → prod, mf_dev_* → dev).
  *
  * @param config
  */
@@ -49,14 +50,29 @@ function initApiKeyConfig(config) {
     if (!apiKey.startsWith(PROD_KEY_PREFIX) && !apiKey.startsWith(DEV_KEY_PREFIX)) {
         throw new ConfigurationError(`Invalid API key format: must start with "${PROD_KEY_PREFIX}" or "${DEV_KEY_PREFIX}"`);
     }
-    const apiBaseUrl = apiKey.startsWith(PROD_KEY_PREFIX)
+    const inferredBaseUrl = apiKey.startsWith(PROD_KEY_PREFIX)
         ? "https://minifetch.com"
         : "http://localhost:4021";
     return {
         authMode: "apiKey",
         apiKey,
-        apiBaseUrl,
+        apiBaseUrl: config.apiBaseUrl === undefined ? inferredBaseUrl : validateApiBaseUrl(config.apiBaseUrl),
     };
+}
+/**
+ * Validate an apiBaseUrl override and return its origin. Request paths are
+ * appended to it, so anything after the host is rejected (a trailing slash is ok).
+ *
+ * @param apiBaseUrl
+ */
+function validateApiBaseUrl(apiBaseUrl) {
+    const parsed = URL.canParse(apiBaseUrl) ? new URL(apiBaseUrl) : undefined;
+    if (!parsed ||
+        !["http:", "https:"].includes(parsed.protocol) ||
+        parsed.href !== `${parsed.origin}/`) {
+        throw new ConfigurationError('Invalid apiBaseUrl: must be an http(s) origin, ex: "http://127.0.0.1:4021"');
+    }
+    return parsed.origin;
 }
 /**
  * Initialize config for x402 crypto payment mode.
