@@ -175,12 +175,12 @@ describe("x402: proxyRenderExtract*() e2e", { timeout: TIMEOUT, concurrent: fals
 });
 
 // ─────────────────────────────────────────────────────────────
-// extract*WithProxyFallback
+// extract*WithSmartRouting
 // ─────────────────────────────────────────────────────────────
 
-describe("x402: extract*WithProxyFallback() e2e", { timeout: TIMEOUT, concurrent: false }, () => {
+describe("x402: extract*WithSmartRouting() e2e", { timeout: TIMEOUT, concurrent: false }, () => {
   it("allowed URL: stays on the native Minifetch proxy", async () => {
-    const response = await baseClient().extractUrlPreviewWithProxyFallback(TEST_URL);
+    const response = await baseClient().extractUrlPreviewWithSmartRouting(TEST_URL);
 
     expect(response.success).toBe(true);
     expect(response.results[0].data.proxy.proxyType).toBe("minifetch");
@@ -188,7 +188,7 @@ describe("x402: extract*WithProxyFallback() e2e", { timeout: TIMEOUT, concurrent
   });
 
   it("robots.txt-blocked URL: falls back to the external proxy", async () => {
-    const response = await baseClient().extractUrlMetadataWithProxyFallback(BLOCKED_URL, {
+    const response = await baseClient().extractUrlMetadataWithSmartRouting(BLOCKED_URL, {
       fields: ["title"],
     });
 
@@ -198,7 +198,7 @@ describe("x402: extract*WithProxyFallback() e2e", { timeout: TIMEOUT, concurrent
   });
 
   it("render: true goes straight to the external proxy with rendering", async () => {
-    const response = await solanaClient().extractUrlContentWithProxyFallback(JS_URL, {
+    const response = await solanaClient().extractUrlContentWithSmartRouting(JS_URL, {
       render: true,
     });
 
@@ -208,7 +208,7 @@ describe("x402: extract*WithProxyFallback() e2e", { timeout: TIMEOUT, concurrent
   });
 
   it("country goes straight to the external proxy", async () => {
-    const response = await baseClient().extractUrlLinksWithProxyFallback(TEST_URL, {
+    const response = await baseClient().extractUrlLinksWithSmartRouting(TEST_URL, {
       country: "fr",
     });
 
@@ -257,7 +257,7 @@ describe("x402: proxy methods fail gracefully", { timeout: TIMEOUT, concurrent: 
 
   it("fallback: non-existent domain throws InvalidUrlError, no proxy attempt", async () => {
     await expect(
-      baseClient().extractUrlMetadataWithProxyFallback("https://mydns3.errrrrr"),
+      baseClient().extractUrlMetadataWithSmartRouting("https://mydns3.errrrrr"),
     ).rejects.toMatchObject({
       name: "InvalidUrlError",
       message: expect.stringContaining("non-existent domain"),
@@ -274,7 +274,7 @@ describe("x402: proxy methods fail gracefully", { timeout: TIMEOUT, concurrent: 
       message: expect.stringContaining("robots.txt fetch refused"),
       tip: {
         message: expect.stringContaining(
-          "proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()",
+          "proxyExtractUrlMetadata() or extractUrlMetadataWithSmartRouting()",
         ),
         url: "https://minifetch.com/tutorials/unblock-minifetch",
       },

@@ -65,8 +65,8 @@ describe("apiKey: proxy methods e2e (prod)", { timeout: TIMEOUT, concurrent: fal
     expect(response.payment).toBeUndefined();
   });
 
-  it("extractUrlMetadataWithProxyFallback: allowed URL stays native", async () => {
-    const response = await client().extractUrlMetadataWithProxyFallback(TEST_URL, {
+  it("extractUrlMetadataWithSmartRouting: allowed URL stays native", async () => {
+    const response = await client().extractUrlMetadataWithSmartRouting(TEST_URL, {
       fields: ["title"],
     });
 
@@ -74,8 +74,8 @@ describe("apiKey: proxy methods e2e (prod)", { timeout: TIMEOUT, concurrent: fal
     expect(response.results[0].data.proxy.proxyType).toBe("minifetch");
   });
 
-  it("extractUrlPreviewWithProxyFallback: robots.txt-blocked URL falls back to the external proxy", async () => {
-    const response = await client().extractUrlPreviewWithProxyFallback(BLOCKED_URL);
+  it("extractUrlPreviewWithSmartRouting: robots.txt-blocked URL falls back to the external proxy", async () => {
+    const response = await client().extractUrlPreviewWithSmartRouting(BLOCKED_URL);
 
     expect(response.success).toBe(true);
     expectManaged(response.results[0].data, false);
@@ -106,7 +106,7 @@ describe(
 
     it("fallback: non-existent domain throws InvalidUrlError", async () => {
       await expect(
-        client().extractUrlContentWithProxyFallback("https://mydns4.errrrrr"),
+        client().extractUrlContentWithSmartRouting("https://mydns4.errrrrr"),
       ).rejects.toMatchObject({
         name: "InvalidUrlError",
         message: expect.stringContaining("non-existent domain"),

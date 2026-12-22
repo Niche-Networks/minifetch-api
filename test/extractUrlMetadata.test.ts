@@ -112,7 +112,7 @@ describe(
         },
         tip: {
           message: expect.stringContaining(
-            "proxyExtractUrlMetadata() or extractUrlMetadataWithProxyFallback()",
+            "proxyExtractUrlMetadata() or extractUrlMetadataWithSmartRouting()",
           ),
           url: "https://minifetch.com/tutorials/unblock-minifetch",
         },

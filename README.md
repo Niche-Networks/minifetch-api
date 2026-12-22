@@ -59,7 +59,7 @@ const client = new Minifetch({
 // Always wrap them in try/ catch:
 async function getMetadata(url) {
   try {
-    const response = await client.extractUrlMetadataWithProxyFallback(url);
+    const response = await client.extractUrlMetadataWithSmartRouting(url);
     console.log(response); // 200 "ok" responses
   } catch (err) {
     console.log(err); // No charge for errors or 403 blocked urls!
@@ -95,7 +95,7 @@ Minifetch offers 4 extraction types, jump to the section below that suits your n
 
 Fetches go over the wire live (not from a stale index) and each page is cached with a 2 minute max TTL. You are never charged for blocked or errored pages.
 
-**Try the Free Preflight Check First (Optional):** Run this before your extraction, it checks if the target URL's robots.txt allows the native Minifetch proxy to scrape it (cheapest) or if you should use the external rotating proxy instead. The `checkAndExtract` methods below run this check automatically for you.
+**Try the Free Preflight Check First (Optional):** Run this before your extraction, it checks if the target URL's robots.txt allows the native Minifetch proxy to scrape it (cheapest) or if you should use the external rotating proxy instead. The `extract<X>WithSmartRouting` and `checkAndExtract` methods below run this check automatically for you.
 ```js
 const options = { fresh: true }
 // To bypass the 24hr robots.txt cache.
@@ -109,9 +109,9 @@ When the URL is not allowed, the response has a `tip` from the server, containin
 
 ```js
 const options = {
-  fields: ['title', 'canonical', 'og:url'],
-  // Return only these fields; also takes the groups: 'network', 'meta',
-  // 'og', 'twitter' and 'meta:<name>'.
+  fields: ['title', 'description', 'canonical', 'og:url'],
+  // Return only these fields; also takes the groups:
+  // 'network', 'meta', 'og', 'twitter' and 'meta:<meta tag name>'.
   // Defaults to returning all metadata without fields option set.
 
   omitEmpty: true,
@@ -121,10 +121,10 @@ const options = {
   // Include the raw HTML, defaults to false.
 };
 
-await client.extractUrlMetadataWithProxyFallback(url, options);
-// $0.002 tries with native Minifetch proxy first (obeys robots.txt),
-// or $0.003 if it falls back to the external rotating proxy,
-// or $0.004 with { render: true } option.
+await client.extractUrlMetadataWithSmartRouting(url, options);
+// $0.002 tries cheapest first with native Minifetch proxy (obeys robots.txt),
+// $0.003 if it falls back to the external rotating proxy,
+// $0.004 with { render: true } option.
 // { country: 'mx' } option available - choose from 195 countries.
 
 // If you want more control, try the following:
@@ -151,10 +151,10 @@ const options = {
   includeMediaUrls: true, // add the page's image URLs, defaults to false
 }
 
-await client.extractUrlContentWithProxyFallback(url, options);
-// $0.001 tries with native Minifetch proxy first (obeys robots.txt),
-// or $0.002 if it falls back to the external rotating proxy,
-// or $0.003 with { render: true } option.
+await client.extractUrlContentWithSmartRouting(url, options);
+// $0.001 tries cheapest first with native Minifetch proxy (obeys robots.txt),
+// $0.002 if it falls back to the external rotating proxy,
+// $0.003 with { render: true } option.
 // { country: 'mx' } option available - choose from 195 countries.
 
 // If you want more control, try the following:
@@ -178,10 +178,10 @@ await client.proxyRenderExtractUrlContent(url, options);
 **Extract Preview:** the fields used for a page's share previews, the lightweight cards that represent it on social platforms, chat apps and AI.
 
 ```js
-await client.extractUrlPreviewWithProxyFallback(url, options);
-// $0.001 tries with native Minifetch proxy first (obeys robots.txt),
-// or $0.002 if it falls back to the external rotating proxy,
-// or $0.003 with { render: true } option.
+await client.extractUrlPreviewWithSmartRouting(url, options);
+// $0.001 tries cheapest first with native Minifetch proxy (obeys robots.txt),
+// $0.002 if it falls back to the external rotating proxy,
+// $0.003 with { render: true } option.
 // { country: 'mx' } option available - choose from 195 countries.
 
 // If you want more control, try the following:
@@ -204,10 +204,10 @@ await client.proxyRenderExtractUrlPreview(url, options);
 **Extract Links:** every link on the page categorized as internal, external or anchor, with `rel` (nofollow, sponsored, ugc…), `title`, `target` and image detection. Summary stats include the most-linked internal pages (with their anchor text) and the top external domains.
 
 ```js
-await client.extractUrlLinksWithProxyFallback(url, options);
-// $0.002 tries with native Minifetch proxy first (obeys robots.txt),
-// or $0.003 if it falls back to the external rotating proxy,
-// or $0.004 with { render: true } option.
+await client.extractUrlLinksWithSmartRouting(url, options);
+// $0.002 tries cheapest first with native Minifetch proxy (obeys robots.txt),
+// $0.003 if it falls back to the external rotating proxy,
+// $0.004 with { render: true } option.
 // { country: 'mx' } option available - choose from 195 countries.
 
 // If you want more control, try the following:
@@ -248,7 +248,7 @@ Minifetch offers two ways to fetch a page: the native Minifetch proxy (cheapest)
 
 The native Minifetch proxy follows each site's crawl delay (defaults to 1 second between requests to the same domain), so 10 URLs on one site take at least 10 seconds. This is by design, so the native Minifetch proxy never slows a site down for its real users. For site owners: [How To Unblock Minifetch](https://minifetch.com/tutorials/unblock-minifetch).
 
-`extract<X>WithProxyFallback()` methods start on the native Minifetch proxy and move to the rotating external proxy only if the page blocks it. You only pay for the fetch that worked.
+**Smart Routing:** `extract<X>WithSmartRouting()` methods start on the native Minifetch proxy and move to the rotating external proxy only if the page blocks it. You only pay for the fetch that worked.
 
 
 | | Native Minifetch proxy | External proxy |

@@ -15,8 +15,8 @@ type ProxyOptions = {
     country?: string;
     method?: HttpMethod;
 };
-/** Options of the extract*WithProxyFallback methods. */
-type ProxyFallbackOptions = ProxyOptions & {
+/** Options of the extract*WithSmartRouting methods. */
+type SmartRoutingOptions = ProxyOptions & {
     render?: boolean;
 };
 /**
@@ -363,7 +363,7 @@ export declare class MinifetchClient {
      * @throws {PaymentFailedError} if x402 payment fails
      * @throws {NetworkError} various reasons, check README
      */
-    extractUrlMetadataWithProxyFallback(url: string, options?: MetadataOptions & ProxyFallbackOptions): Promise<PaidEndpointResponse>;
+    extractUrlMetadataWithSmartRouting(url: string, options?: MetadataOptions & SmartRoutingOptions): Promise<PaidEndpointResponse>;
     /**
      * Extract URL links, falling back to the external proxy when the target
      * blocks the native Minifetch proxy. May skip robots.txt; see the note above.
@@ -377,7 +377,7 @@ export declare class MinifetchClient {
      * @throws {PaymentFailedError} if x402 payment fails
      * @throws {NetworkError} various reasons, check README
      */
-    extractUrlLinksWithProxyFallback(url: string, options?: ProxyFallbackOptions): Promise<PaidEndpointResponse>;
+    extractUrlLinksWithSmartRouting(url: string, options?: SmartRoutingOptions): Promise<PaidEndpointResponse>;
     /**
      * Extract URL preview, falling back to the external proxy when the target
      * blocks the native Minifetch proxy. May skip robots.txt; see the note above.
@@ -391,7 +391,7 @@ export declare class MinifetchClient {
      * @throws {PaymentFailedError} if x402 payment fails
      * @throws {NetworkError} various reasons, check README
      */
-    extractUrlPreviewWithProxyFallback(url: string, options?: ProxyFallbackOptions): Promise<PaidEndpointResponse>;
+    extractUrlPreviewWithSmartRouting(url: string, options?: SmartRoutingOptions): Promise<PaidEndpointResponse>;
     /**
      * Extract URL content as markdown, falling back to the external proxy when
      * the target blocks the native Minifetch proxy. May skip robots.txt; see the note above.
@@ -406,7 +406,7 @@ export declare class MinifetchClient {
      * @throws {PaymentFailedError} if x402 payment fails
      * @throws {NetworkError} various reasons, check README
      */
-    extractUrlContentWithProxyFallback(url: string, options?: ContentOptions & ProxyFallbackOptions): Promise<PaidEndpointResponse>;
+    extractUrlContentWithSmartRouting(url: string, options?: ContentOptions & SmartRoutingOptions): Promise<PaidEndpointResponse>;
     /**
      * Returns the correct paid path segment based on auth mode.
      * x402 → /api/v1/x402/<endpoint>
@@ -472,7 +472,7 @@ export declare class MinifetchClient {
     private _contentParams;
     /**
      * One extract request on a given tier. The single code path behind the
-     * proxyExtract*, proxyRenderExtract* and extract*WithProxyFallback methods.
+     * proxyExtract*, proxyRenderExtract* and extract*WithSmartRouting methods.
      * `country` is sent on the external proxy tiers only.
      *
      * @param tier - which fetch path (and so which route) to call
@@ -495,7 +495,7 @@ export declare class MinifetchClient {
      */
     private _isBlockedError;
     /**
-     * The waterfall behind the extract*WithProxyFallback methods:
+     * The waterfall behind the extract*WithSmartRouting methods:
      *   1. `render: true`  -> external proxy with JavaScript rendering. No native attempt.
      *   2. `country` set   -> external proxy. No native attempt (native can't pick a country).
      *   3. free preflight says robots.txt blocks Minifetch -> external proxy.
@@ -512,7 +512,7 @@ export declare class MinifetchClient {
      * @param options.country - force the external proxy, fetching from this country
      * @param options.method - "GET" or "POST" (default POST)
      */
-    private _extractWithProxyFallback;
+    private _extractWithSmartRouting;
     /**
      * Re-throw known error types, wrapping unknowns in ExtractionFailedError.
      * An "invalid url" / "ssrf blocked" / "dns lookup failed" NetworkError

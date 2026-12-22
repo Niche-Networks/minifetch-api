@@ -64,7 +64,7 @@ function withProxyMethods(tip, slug) {
         .split("-")
         .map(part => part.charAt(0).toUpperCase() + part.slice(1))
         .join("");
-    const methods = `proxyExtract${name}() or extract${name}WithProxyFallback()`;
+    const methods = `proxyExtract${name}() or extract${name}WithSmartRouting()`;
     const message = tip.message
         // native extract error tip: "add /proxy before /extract in the route path"
         .replace(/add \/proxy before \/\w+ in the route path/, `use ${methods}`)
@@ -509,7 +509,7 @@ export class MinifetchClient {
         return this._extractVia("proxy-render", "url-content", "Content extraction", url, this._contentParams(options), options);
     }
     // ---------------------------------------------------------------------------
-    // Convenience: native first, external proxy as fallback.
+    // Smart Routing: native first, external proxy as fallback.
     //
     // These choose the route FOR you, so unlike the methods above the price and
     // the robots.txt behaviour are not known up front: a call costs the native
@@ -536,8 +536,8 @@ export class MinifetchClient {
      * @throws {PaymentFailedError} if x402 payment fails
      * @throws {NetworkError} various reasons, check README
      */
-    async extractUrlMetadataWithProxyFallback(url, options) {
-        return this._extractWithProxyFallback("url-metadata", "Metadata extraction", url, this._metadataParams(options), options);
+    async extractUrlMetadataWithSmartRouting(url, options) {
+        return this._extractWithSmartRouting("url-metadata", "Metadata extraction", url, this._metadataParams(options), options);
     }
     /**
      * Extract URL links, falling back to the external proxy when the target
@@ -552,8 +552,8 @@ export class MinifetchClient {
      * @throws {PaymentFailedError} if x402 payment fails
      * @throws {NetworkError} various reasons, check README
      */
-    async extractUrlLinksWithProxyFallback(url, options) {
-        return this._extractWithProxyFallback("url-links", "Links extraction", url, {}, options);
+    async extractUrlLinksWithSmartRouting(url, options) {
+        return this._extractWithSmartRouting("url-links", "Links extraction", url, {}, options);
     }
     /**
      * Extract URL preview, falling back to the external proxy when the target
@@ -568,8 +568,8 @@ export class MinifetchClient {
      * @throws {PaymentFailedError} if x402 payment fails
      * @throws {NetworkError} various reasons, check README
      */
-    async extractUrlPreviewWithProxyFallback(url, options) {
-        return this._extractWithProxyFallback("url-preview", "Preview extraction", url, {}, options);
+    async extractUrlPreviewWithSmartRouting(url, options) {
+        return this._extractWithSmartRouting("url-preview", "Preview extraction", url, {}, options);
     }
     /**
      * Extract URL content as markdown, falling back to the external proxy when
@@ -585,8 +585,8 @@ export class MinifetchClient {
      * @throws {PaymentFailedError} if x402 payment fails
      * @throws {NetworkError} various reasons, check README
      */
-    async extractUrlContentWithProxyFallback(url, options) {
-        return this._extractWithProxyFallback("url-content", "Content extraction", url, this._contentParams(options), options);
+    async extractUrlContentWithSmartRouting(url, options) {
+        return this._extractWithSmartRouting("url-content", "Content extraction", url, this._contentParams(options), options);
     }
     // ---------------------------------------------------------------------------
     // Private helpers
@@ -729,7 +729,7 @@ export class MinifetchClient {
     }
     /**
      * One extract request on a given tier. The single code path behind the
-     * proxyExtract*, proxyRenderExtract* and extract*WithProxyFallback methods.
+     * proxyExtract*, proxyRenderExtract* and extract*WithSmartRouting methods.
      * `country` is sent on the external proxy tiers only.
      *
      * @param tier - which fetch path (and so which route) to call
@@ -773,7 +773,7 @@ export class MinifetchClient {
         return typeof reason === "string" && BLOCKED_SERVER_MESSAGES.has(reason);
     }
     /**
-     * The waterfall behind the extract*WithProxyFallback methods:
+     * The waterfall behind the extract*WithSmartRouting methods:
      *   1. `render: true`  -> external proxy with JavaScript rendering. No native attempt.
      *   2. `country` set   -> external proxy. No native attempt (native can't pick a country).
      *   3. free preflight says robots.txt blocks Minifetch -> external proxy.
@@ -790,7 +790,7 @@ export class MinifetchClient {
      * @param options.country - force the external proxy, fetching from this country
      * @param options.method - "GET" or "POST" (default POST)
      */
-    async _extractWithProxyFallback(slug, label, url, endpointParams, options) {
+    async _extractWithSmartRouting(slug, label, url, endpointParams, options) {
         if (options?.render) {
             return this._extractVia("proxy-render", slug, label, url, endpointParams, options);
         }

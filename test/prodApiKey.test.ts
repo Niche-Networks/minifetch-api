@@ -112,7 +112,7 @@ describe(
         url: blockedUrl,
         tip: {
           message: expect.stringContaining(
-            "proxyExtractUrlPreview() or extractUrlPreviewWithProxyFallback()",
+            "proxyExtractUrlPreview() or extractUrlPreviewWithSmartRouting()",
           ),
           url: "https://minifetch.com/tutorials/unblock-minifetch",
         },

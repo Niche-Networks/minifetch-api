@@ -6,7 +6,7 @@
  * the client being offline) are deterministic.
  *
  * What is under test is the CLIENT's logic: which route each method calls,
- * what it sends, the extract*WithProxyFallback waterfall, and how failures
+ * what it sends, the extract*WithSmartRouting waterfall, and how failures
  * surface as errors. What the server does on those routes is covered by the
  * minifetch-server test suite.
  *
@@ -148,11 +148,11 @@ const UNBLOCK_TIP: ServerTip = {
 };
 // What the client turns them into on an extract endpoint: /proxy wording -> method names
 const PROXY_METHODS_TIP = (name: string): ServerTip => ({
-  message: `Blocked? Retry via external proxy: use proxyExtract${name}() or extract${name}WithProxyFallback(). If this is your site, learn how to unblock Minifetch:`,
+  message: `Blocked? Retry via external proxy: use proxyExtract${name}() or extract${name}WithSmartRouting(). If this is your site, learn how to unblock Minifetch:`,
   url: UNBLOCK_URL,
 });
 const URL_CHECK_METHODS_TIP = (name: string): ServerTip => ({
-  message: `Blocked for Minifetch. If this is not your site, use proxyExtract${name}() or extract${name}WithProxyFallback(), they use an external rotating proxy and do not check robots.txt. If this is your site, learn how to unblock Minifetch:`,
+  message: `Blocked for Minifetch. If this is not your site, use proxyExtract${name}() or extract${name}WithSmartRouting(), they use an external rotating proxy and do not check robots.txt. If this is your site, learn how to unblock Minifetch:`,
   url: UNBLOCK_URL,
 });
 const URL_CHECK_BLOCKED_TIP: ServerTip = {
@@ -250,24 +250,24 @@ describe("proxy mirror methods unit tests", () => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// extract*WithProxyFallback — the waterfall
+// extract*WithSmartRouting — the waterfall
 // ─────────────────────────────────────────────────────────────
 
-describe("extract*WithProxyFallback unit tests", () => {
+describe("extract*WithSmartRouting unit tests", () => {
   const NATIVE = "/extract/url-metadata";
   const PROXY = "/proxy/extract/url-metadata";
   const RENDER = "/proxy/render/extract/url-metadata";
 
   it("render: true goes straight to /proxy/render, no preflight, no native", async () => {
     const calls = stubFetch({ [RENDER]: ok("managed") });
-    await client().extractUrlMetadataWithProxyFallback(TARGET, { render: true, country: "mx" });
+    await client().extractUrlMetadataWithSmartRouting(TARGET, { render: true, country: "mx" });
     expect(paths(calls)).toEqual([RENDER]);
     expect(calls[0].body.country).toBe("mx");
   });
 
   it("country goes straight to /proxy, no preflight, no native", async () => {
     const calls = stubFetch({ [PROXY]: ok("managed") });
-    await client().extractUrlMetadataWithProxyFallback(TARGET, { country: "mx" });
+    await client().extractUrlMetadataWithSmartRouting(TARGET, { country: "mx" });
     expect(paths(calls)).toEqual([PROXY]);
   });
 
@@ -276,7 +276,7 @@ describe("extract*WithProxyFallback unit tests", () => {
       [PREFLIGHT]: preflight(true, "Access allowed by robots.txt"),
       [NATIVE]: ok("minifetch"),
     });
-    const response = await client().extractUrlMetadataWithProxyFallback(TARGET);
+    const response = await client().extractUrlMetadataWithSmartRouting(TARGET);
 
     expect(paths(calls)).toEqual([PREFLIGHT, NATIVE]);
     expect(response.results[0].data.proxy.proxyType).toBe("minifetch");
@@ -287,7 +287,7 @@ describe("extract*WithProxyFallback unit tests", () => {
       [PREFLIGHT]: preflight(false, "URL is blocked by robots.txt"),
       [PROXY]: ok("managed"),
     });
-    const response = await client().extractUrlMetadataWithProxyFallback(TARGET);
+    const response = await client().extractUrlMetadataWithSmartRouting(TARGET);
 
     expect(paths(calls)).toEqual([PREFLIGHT, PROXY]);
     expect(response.results[0].data.proxy.proxyType).toBe("managed");
@@ -298,7 +298,7 @@ describe("extract*WithProxyFallback unit tests", () => {
       [PREFLIGHT]: preflight(false, "Some future reason"),
       [PROXY]: ok("managed"),
     });
-    await client().extractUrlMetadataWithProxyFallback(TARGET);
+    await client().extractUrlMetadataWithSmartRouting(TARGET);
     expect(paths(calls)).toEqual([PREFLIGHT, PROXY]);
   });
 
@@ -306,7 +306,7 @@ describe("extract*WithProxyFallback unit tests", () => {
     const calls = stubFetch({
       [PREFLIGHT]: preflight(false, "Invalid or non-existent domain", UNBLOCK_TIP),
     });
-    await expect(client().extractUrlMetadataWithProxyFallback(TARGET)).rejects.toMatchObject({
+    await expect(client().extractUrlMetadataWithSmartRouting(TARGET)).rejects.toMatchObject({
       name: "InvalidUrlError",
       message: "Invalid or non-existent domain",
       tip: UNBLOCK_TIP,
@@ -323,7 +323,7 @@ describe("extract*WithProxyFallback unit tests", () => {
         [NATIVE]: fetchError(message, upstreamStatus),
         [PROXY]: ok("managed"),
       });
-      const response = await client().extractUrlMetadataWithProxyFallback(TARGET);
+      const response = await client().extractUrlMetadataWithSmartRouting(TARGET);
 
       expect(paths(calls)).toEqual([PREFLIGHT, NATIVE, PROXY]);
       expect(response.results[0].data.proxy.proxyType).toBe("managed");
@@ -340,7 +340,7 @@ describe("extract*WithProxyFallback unit tests", () => {
         [PREFLIGHT]: preflight(true),
         [NATIVE]: fetchError(message, upstreamStatus),
       });
-      await expect(client().extractUrlMetadataWithProxyFallback(TARGET)).rejects.toMatchObject({
+      await expect(client().extractUrlMetadataWithSmartRouting(TARGET)).rejects.toMatchObject({
         name: "NetworkError",
         statusCode: 502,
         message: `Request failed: 502 Bad Gateway — ${message}`,
@@ -354,7 +354,7 @@ describe("extract*WithProxyFallback unit tests", () => {
       [PREFLIGHT]: preflight(true),
       [NATIVE]: fetchError("dns lookup failed"),
     });
-    await expect(client().extractUrlMetadataWithProxyFallback(TARGET)).rejects.toMatchObject({
+    await expect(client().extractUrlMetadataWithSmartRouting(TARGET)).rejects.toMatchObject({
       name: "InvalidUrlError",
       message: "dns lookup failed",
       requestUrl: TARGET,
@@ -368,7 +368,7 @@ describe("extract*WithProxyFallback unit tests", () => {
       [NATIVE]: fetchError("upstream forbidden", 403),
       [PROXY]: fetchError("upstream forbidden", 403),
     });
-    await expect(client().extractUrlMetadataWithProxyFallback(TARGET)).rejects.toMatchObject({
+    await expect(client().extractUrlMetadataWithSmartRouting(TARGET)).rejects.toMatchObject({
       name: "NetworkError",
       message: "Request failed: 502 Bad Gateway — upstream forbidden",
     });
@@ -378,14 +378,14 @@ describe("extract*WithProxyFallback unit tests", () => {
   it("country is not sent on the native attempt", async () => {
     // (country alone skips native, so check native never sees one via the plain path)
     const calls = stubFetch({ [PREFLIGHT]: preflight(true), [NATIVE]: ok("minifetch") });
-    await client().extractUrlMetadataWithProxyFallback(TARGET);
+    await client().extractUrlMetadataWithSmartRouting(TARGET);
     expect(calls[1].body.country).toBeUndefined();
   });
 
   it.each([
-    ["extractUrlLinksWithProxyFallback", "url-links"],
-    ["extractUrlPreviewWithProxyFallback", "url-preview"],
-    ["extractUrlContentWithProxyFallback", "url-content"],
+    ["extractUrlLinksWithSmartRouting", "url-links"],
+    ["extractUrlPreviewWithSmartRouting", "url-preview"],
+    ["extractUrlContentWithSmartRouting", "url-content"],
   ])("%s uses its own endpoint on every tier", async (method, slug) => {
     const calls = stubFetch({
       [PREFLIGHT]: preflight(true),
@@ -553,7 +553,7 @@ describe("NetworkError details from server error response unit tests", () => {
   });
 
   it("checkAnd* / fallback: 'ssrf blocked' preflight throws InvalidUrlError, never tries native or proxy", async () => {
-    for (const method of ["checkAndExtractUrlMetadata", "extractUrlMetadataWithProxyFallback"]) {
+    for (const method of ["checkAndExtractUrlMetadata", "extractUrlMetadataWithSmartRouting"]) {
       const calls = stubFetch({
         [PREFLIGHT]: fetchError("ssrf blocked", undefined, undefined, {}),
       });
@@ -623,7 +623,7 @@ describe("NetworkError details from server error response unit tests", () => {
         requestUrl: "http://0.0.0.0",
       }),
     });
-    await expect(client().extractUrlMetadataWithProxyFallback(TARGET)).rejects.toMatchObject({
+    await expect(client().extractUrlMetadataWithSmartRouting(TARGET)).rejects.toMatchObject({
       name: "InvalidUrlError",
     });
     expect(paths(calls)).toEqual([PREFLIGHT, "/extract/url-metadata"]);
@@ -875,7 +875,7 @@ describe("client cannot reach Minifetch (offline, DNS, connection refused) unit 
     ["runSeoPageAudit", [TARGET]],
     ["searchByKeyword", ["green tea"]],
     ["proxyRenderExtractUrlContent", [TARGET]],
-    ["extractUrlLinksWithProxyFallback", [TARGET, { render: true }]],
+    ["extractUrlLinksWithSmartRouting", [TARGET, { render: true }]],
   ] as Array<[string, unknown[]]>)("API key: %s throws NetworkError", async (method, args) => {
     vi.stubGlobal("fetch", vi.fn(offline));
     isUnreachable(await (client() as any)[method](...args).catch((e: any) => e));
