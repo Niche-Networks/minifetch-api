@@ -621,7 +621,7 @@ export class MinifetchClient {
                 init: {
                     method: "GET",
                     headers: {
-                        "User-Agent": "minifetch-api (+https://www.npmjs.com/package/minifetch-api)",
+                        "User-Agent": this.config.userAgent,
                     },
                 },
             };
@@ -632,7 +632,7 @@ export class MinifetchClient {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    "User-Agent": "minifetch-api (+https://www.npmjs.com/package/minifetch-api)",
+                    "User-Agent": this.config.userAgent,
                 },
                 body: JSON.stringify(params),
             },

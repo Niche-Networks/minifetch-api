@@ -1,11 +1,12 @@
 # CHANGELOG
 
 1.13.0
-- API key auth: optional `apiBaseUrl` in the client config overrides the URL inferred from the key prefix, ex: `new Minifetch({ apiKey, apiBaseUrl: "http://127.0.0.1:4021" })`. Must be an http(s) origin, otherwise throws `ConfigurationError`
+- API key auth: optional `apiBaseUrl` in the client config overrides the URL inferred from the key prefix
+- API key auth: optional `userAgent` in the client config
+- File URLs (ex: `.pdf`) no longer rejected by the client; server decides
 
 1.12.0
 - rename `extract<X>WithProxyFallback()` to `extract<X>WithSmartRouting()` (metadata, content, preview, links). Same behavior, options and prices; the server `tip` wording on errors names the new methods
-  - breaking: the old names are removed, no aliases; not bumping version to 2.x bc author is the only consumer of this api for now
 
 1.11.1
 - error handling tech debt, cont'd:
