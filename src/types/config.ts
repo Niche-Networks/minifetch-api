@@ -24,6 +24,8 @@ export interface ApiKeyConfig {
   apiKey: string;
   /** Origin to call instead, ex: "http://127.0.0.1:4021". Your API key is sent to it. */
   apiBaseUrl?: string;
+  /** User-Agent sent to Minifetch, ex: "minifetch-mcp/1.0.0". Not the one that fetches the target page. */
+  userAgent?: string;
 }
 
 export type ClientConfig = X402Config | ApiKeyConfig;
@@ -41,4 +43,5 @@ export interface InitializedConfig {
   apiKey?: string;
   // common
   apiBaseUrl: string;
+  userAgent: string;
 }

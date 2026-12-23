@@ -19,6 +19,8 @@ export const DEFAULTS = {
         solana: "https://explorer.solana.com/tx",
     },
 };
+/** User-Agent sent to Minifetch on every request */
+const DEFAULT_USER_AGENT = "minifetch-api (+https://www.npmjs.com/package/minifetch-api)";
 /** Prod API key prefix */
 const PROD_KEY_PREFIX = "mf_prod_";
 /** Dev API key prefix */
@@ -57,6 +59,7 @@ function initApiKeyConfig(config) {
         authMode: "apiKey",
         apiKey,
         apiBaseUrl: config.apiBaseUrl === undefined ? inferredBaseUrl : validateApiBaseUrl(config.apiBaseUrl),
+        userAgent: config.userAgent || DEFAULT_USER_AGENT,
     };
 }
 /**
@@ -94,6 +97,7 @@ function initX402Config(config) {
         privateKey: config.privateKey,
         apiBaseUrl: DEFAULTS.apiBaseUrls[network],
         explorerUrl: DEFAULTS.explorerUrls[network],
+        userAgent: DEFAULT_USER_AGENT,
     };
 }
 /**

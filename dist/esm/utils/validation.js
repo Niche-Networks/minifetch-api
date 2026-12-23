@@ -13,23 +13,9 @@ const MAX_QUERY_LENGTH = 50;
  */
 const ALLOWED_PROTOCOLS = ["http:", "https:"];
 /**
- * Unsupported file extensions
- */
-const UNSUPPORTED_EXTENSIONS = [
-    ".pdf",
-    ".txt",
-    ".md",
-    ".doc",
-    ".docx",
-    ".xls",
-    ".xlsx",
-    ".zip",
-    ".tar",
-    ".gz",
-];
-/**
  * Validate and normalize a URL string
  * Auto-normalizes by adding https:// if no protocol is present
+ * File types (ex: .pdf) are not checked here: the server decides what it supports
  *
  * @param url
  * @throws {InvalidUrlError} if URL is invalid
@@ -67,13 +53,6 @@ export function validateAndNormalizeUrl(url) {
     // Validate hostname has at least one dot (e.g., example.com)
     if (!parsed.hostname.includes(".")) {
         throw new InvalidUrlError(normalized, "URL must have a valid domain with a TLD");
-    }
-    // Check for unsupported file extensions
-    const pathname = parsed.pathname.toLowerCase();
-    for (const ext of UNSUPPORTED_EXTENSIONS) {
-        if (pathname.endsWith(ext)) {
-            throw new InvalidUrlError(normalized, `Unsupported file format: ${ext}. Only HTML pages are supported.`);
-        }
     }
     // Basic check for localhost/private IPs
     // API server will do deeper SSRF validation

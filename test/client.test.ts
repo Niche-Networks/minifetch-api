@@ -3,7 +3,7 @@ import { config } from "dotenv";
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { MinifetchClient } from "../src/client.js";
-import { ConfigurationError } from "../src/types/errors.js";
+import { ConfigurationError, InvalidUrlError } from "../src/types/errors.js";
 config({ path: ".env-dev" });
 
 describe("x402: MinifetchClient", { timeout: 30000, concurrent: false }, () => {
@@ -117,5 +117,72 @@ describe("apiKey: apiBaseUrl override", () => {
     const fn = () => new MinifetchClient({ apiKey: PROD_KEY, apiBaseUrl });
     expect(fn).toThrow(ConfigurationError);
     expect(fn).toThrow("Invalid apiBaseUrl");
+  });
+});
+
+describe("apiKey: userAgent", () => {
+  const apiKey = "mf_prod_abc123def456abc123def456abc123de";
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  // The User-Agent header sent; fetch is stubbed, nothing real is contacted
+  const sentUserAgent = async (userAgent: string | undefined, method: "GET" | "POST") => {
+    const fetchStub = vi.fn(async (..._args: unknown[]) =>
+      Response.json({ success: true, results: [{ data: {} }] }),
+    );
+    vi.stubGlobal("fetch", fetchStub);
+    const client = new MinifetchClient({ apiKey, userAgent });
+    await client.extractUrlMetadata("https://example.com", { method });
+    const init = fetchStub.mock.calls[0][1] as RequestInit;
+    return new Headers(init.headers).get("user-agent");
+  };
+
+  it.each(["GET", "POST"] as const)("%s: defaults to minifetch-api", async method => {
+    expect(await sentUserAgent(undefined, method)).toContain("minifetch-api");
+  });
+
+  it.each(["GET", "POST"] as const)("%s: sends the one passed", async method => {
+    expect(await sentUserAgent("minifetch-mcp/1.0.0", method)).toBe("minifetch-mcp/1.0.0");
+  });
+});
+
+describe("file URLs are left to the server", () => {
+  const FILE_URL = "https://example.com/report.pdf";
+  const client = () => new MinifetchClient({ apiKey: "mf_prod_abc123def456abc123def456abc123de" });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("server rejects it: InvalidUrlError with the server's message", async () => {
+    const fetchStub = vi.fn(async () =>
+      Response.json(
+        {
+          success: false,
+          results: [{ data: { requestUrl: FILE_URL }, error: { message: "invalid url" } }],
+        },
+        { status: 400 },
+      ),
+    );
+    vi.stubGlobal("fetch", fetchStub);
+
+    const error = await client()
+      .extractUrlMetadata(FILE_URL)
+      .catch((e: any) => e);
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    expect(error).toBeInstanceOf(InvalidUrlError);
+    expect(error.message).toBe("invalid url");
+    expect(error.requestUrl).toBe(FILE_URL);
+  });
+
+  it("server supports it: returned as-is", async () => {
+    const body = { success: true, results: [{ data: { url: FILE_URL } }] };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(body)),
+    );
+    expect(await client().extractUrlMetadata(FILE_URL)).toEqual(body);
   });
 });

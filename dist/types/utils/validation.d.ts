@@ -1,6 +1,7 @@
 /**
  * Validate and normalize a URL string
  * Auto-normalizes by adding https:// if no protocol is present
+ * File types (ex: .pdf) are not checked here: the server decides what it supports
  *
  * @param url
  * @throws {InvalidUrlError} if URL is invalid
